@@ -26,12 +26,20 @@ QUERY_TIMEOUT = int(os.getenv("PORTAL_QUERY_TIMEOUT", "600"))  # seconds; the st
 _cache: dict[str, tuple[float, float, dict]] = {}  # key -> (expires, fetched_at, payload)
 _locks: dict[str, threading.Lock] = {}
 _locks_guard = threading.Lock()
+# Every write to _cache and prune's sweep. Reads stay lock-free. A lock-free list(_cache.items()) snapshot is not
+# enough: on Python 3.11 it still raised "dictionary changed size during iteration" under concurrent inserts.
+_cache_guard = threading.Lock()
 
 
 class QueryError(Exception):
     def __init__(self, message: str, code: str = ""):
         super().__init__(message)
         self.code = code
+
+
+def _store(key: str, entry: tuple[float, float, dict]) -> None:
+    with _cache_guard:
+        _cache[key] = entry
 
 
 def _lock(key: str) -> threading.Lock:
@@ -127,15 +135,15 @@ def fetch(dashboard: Dashboard, ds: Dataset, client: WorkspaceClient, who: str, 
         # A fresh validator per result: fetched_at can repeat within one clock tick (about 15 ms on Windows), and a
         # repeated ETag would let a client keep a superseded result after a refresh replaced it.
         payload = {**payload, "etag": uuid4().hex}
-        _cache[key] = (now + ds.cache_ttl, now, payload)
+        _store(key, (now + ds.cache_ttl, now, payload))
         return {**payload, "fetched_at": now, "expires_at": now + ds.cache_ttl, "cached": False}
 
 
 def prune() -> None:
     now = time.time()
-    for k, v in list(_cache.items()):  # a snapshot: worker threads insert while this runs
-        if v[0] < now - 3600:
-            _cache.pop(k, None)
+    with _cache_guard:  # writers wait for the sweep, which only touches memory
+        for k in [k for k, v in _cache.items() if v[0] < now - 3600]:
+            del _cache[k]
     with _locks_guard:  # never a lock whose key is cached or mid-fetch, or fetch() could run one key twice
         for k in [k for k, lock in _locks.items() if k not in _cache and not lock.locked()]:
             del _locks[k]
