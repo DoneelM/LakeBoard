@@ -81,14 +81,16 @@ def record_data(env: str, user_email: str, dashboard: str, dataset_id: str, para
     key = (user_email, dashboard, detail)
     with _seen_guard:
         now = _now()  # read after the lock is held
-        while _seen:
+        while _seen:  # expired entries, oldest first (insertion order = expiry order)
             first = next(iter(_seen))
-            if _seen[first] > now and len(_seen) < MAX_SEEN:
+            if _seen[first] > now:
                 break
-            del _seen[first]  # expired, or the oldest when full
-        if _seen.get(key, 0) > now:
+            del _seen[first]
+        if _seen.get(key, 0) > now:  # checked before any eviction, so a repeat is never recorded twice
             return False
-        _seen.pop(key, None)  # re-insert at the end, keeping insertion order = expiry order
+        _seen.pop(key, None)  # re-insert at the end
+        while len(_seen) >= MAX_SEEN:  # full: make room for this new key by dropping the oldest
+            del _seen[next(iter(_seen))]
         _seen[key] = now + DATA_WINDOW
     record("data", env, user_email, dashboard, detail)
     return True

@@ -116,10 +116,13 @@ def cache_key(dashboard: Dashboard, ds: Dataset, who: str, params: list[Statemen
     return json.dumps([dashboard.slug, ds.id, who, [(p.name, p.value) for p in params]])
 
 
-def fetch(dashboard: Dashboard, ds: Dataset, client: WorkspaceClient, who: str, raw_params: dict, refresh: bool = False) -> dict:
+def fetch(dashboard: Dashboard, ds: Dataset, client: WorkspaceClient, who: str, raw_params: dict, refresh: bool = False,
+          bound: list[StatementParameterListItem] | None = None) -> dict:
+    """`bound`: parameters already bound by the caller (app.py binds once, so the query and its usage event use the
+    same values even across a date boundary for defaults like @today); otherwise they are bound here."""
     if ds.todo:  # not connected yet (decision 0011); app.py serves a local snapshot preview instead, never this
         raise QueryError(f"{ds.id} isn't connected to Databricks yet (todo in dashboard.yml)")
-    params = bind(dashboard, ds, raw_params)
+    params = bound if bound is not None else bind(dashboard, ds, raw_params)
     key = cache_key(dashboard, ds, who, params)
     hit = _cache.get(key)
     if hit and not refresh and hit[0] > time.time():

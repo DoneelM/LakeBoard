@@ -221,3 +221,37 @@ def test_usage_failure_never_fails_the_data_request(api, monkeypatch):
     monkeypatch.setattr(usage, "record_data", broken)
     r = http.get("/api/d/trips/data/daily?borough=Queens")
     assert r.status_code == 200 and r.json()["rows"] == [["1"]]
+
+
+def test_a_repeat_of_the_oldest_entry_is_not_recorded_again_when_full(clock, monkeypatch):
+    """Review finding (PR #47): at capacity the oldest entry was evicted before the duplicate check."""
+    monkeypatch.setattr(usage, "_seen", {})
+    monkeypatch.setattr(usage, "MAX_SEEN", 2)
+    monkeypatch.setattr(usage, "record", lambda *a, **k: None)
+    assert usage.record_data("prod", "a@example.com", "city-trips", "daily", {}) is True
+    assert usage.record_data("prod", "b@example.com", "city-trips", "daily", {}) is True  # now full
+    assert usage.record_data("prod", "a@example.com", "city-trips", "daily", {}) is False  # the oldest, still in window
+    assert usage.record_data("prod", "c@example.com", "city-trips", "daily", {}) is True  # new: evicts the oldest
+    assert len(usage._seen) == 2
+
+
+def test_query_and_usage_event_use_the_same_bound_values(api, monkeypatch):
+    """Review finding (PR #47): binding twice could log a different @today-style default than the one queried."""
+    http, recorded, _ = api
+    values = iter(["2016-01-01", "2016-01-02"])  # a second bind would see a different date
+    real_bind = data.bind
+
+    def moving_bind(d, ds, raw):
+        items = real_bind(d, ds, raw)
+        stamp = next(values)
+        for p in items:
+            if p.name == "date_from" and not raw.get("date_from"):
+                p.value = stamp
+        return items
+    monkeypatch.setattr(data, "bind", moving_bind)
+    seen = []
+    real_fetch = data.fetch
+    monkeypatch.setattr(data, "fetch", lambda *a: seen.append([p.value for p in a[6] if p.name == "date_from"]) or real_fetch(*a))
+    assert http.get("/api/d/trips/data/daily?borough=Queens").status_code == 200
+    assert seen == [["2016-01-01"]]
+    assert recorded[-1][-1] == "daily borough=Queens date_from=2016-01-01 date_to=2016-02-29"
