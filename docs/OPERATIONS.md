@@ -215,6 +215,12 @@ checks are `lakeboard:access:<slug>/<dataset>`, page-view inserts `lakeboard:usa
 `grant_app_access.py --apply` runs `lakeboard:grants`. Search Query History for `lakeboard:<slug>/<dataset>` to find a
 dataset's runs, whoever ran them (decision 0023).
 
+The same label also goes with every statement as query tags: `lakeboard_kind` (`dataset`, `access`, `check`,
+`compare`, `usage`, `grants`), `lakeboard_env`, and `lakeboard_dataset` (`<slug>/<dataset>`). They are in the
+`query_tags` column of `system.query.history`, for example `WHERE query_tags['lakeboard_dataset'] = 'city-trips/daily'`.
+Statement text (and so the comment) shows `<REDACTED>` unless you are an account admin or in the
+`databricks_pii_access` account group; the tags are not masked.
+
 For every dataset at once, run the query review. It is read-only and needs `SELECT` on `system.query.history` (whose
 rows arrive about an hour late) and `CAN USE` on the warehouse:
 
@@ -229,6 +235,14 @@ rows out, slow p95), with example statement IDs. Open an ID in Databricks Query 
 the insights and "Optimize with Genie Code". `--warehouse` defaults to `DATABRICKS_WAREHOUSE_ID`; the app's service
 principal is looked up from the app (`--app` if you renamed it, or give it with `--app-sp`). The report names your
 warehouse and statement IDs, so keep it out of a public repository: `usage/` is gitignored.
+
+The review attributes runs by the query tags first, then the comment, then the SQL text. Only runs tagged for
+`--env` count; runs tagged for another environment that shares the warehouse are counted apart, and runs matched by
+text alone carry no environment. Every current dataset for `--env` is listed, and "Not run in the window" names the
+ones with no attributed run. Tagged runs are attributed without PII access once the tagged version is deployed; older,
+untagged runs need unmasked text. If most records are `<REDACTED>` and few are tagged, the report warns, and the
+script exits 2 when nothing could be attributed: ask an account admin to add you to `databricks_pii_access`, or have
+someone in it run the review.
 
 Before changing anything, compare the old and new results row for row and the scan bytes, pruning and time for
 equivalent inputs; decision 0023 has the steps. Changes to the tables themselves are DDL for whoever owns them.

@@ -13,7 +13,7 @@ from datetime import date
 from uuid import uuid4
 
 from databricks.sdk import WorkspaceClient
-from databricks.sdk.service.sql import Disposition, Format, StatementParameterListItem, StatementState
+from databricks.sdk.service.sql import Disposition, Format, QueryTag, StatementParameterListItem, StatementState
 
 from .registry import Dashboard, Dataset
 from .settings import WARM, current_env, now_local, resolve_default
@@ -93,7 +93,8 @@ def query_tag(label: str, env: str | None = None) -> str:
     """`/* lakeboard:<label> <env> */`, the first line of every statement LakeBoard runs (decision 0023).
 
     Query history then shows which dashboard and dataset a statement came from (scripts/query_review.py). Only
-    letters, digits and `_ . / : -` are kept, so a label can never close the comment."""
+    letters, digits and `_ . / : -` are kept, so a label can never close the comment. run_sql also sends the label
+    as query tags (query_tags()), which stay readable where the statement text is masked."""
     label = _TAG_UNSAFE.sub("", label or "") or "other"
     env = _TAG_UNSAFE.sub("", env if env is not None else _query_env()) or "unknown"
     return f"/* lakeboard:{label} {env} */"
@@ -104,13 +105,45 @@ def tagged(sql: str, label: str, env: str | None = None) -> str:
     return query_tag(label, env) + "\n" + sql
 
 
+_TAG_VALUE_UNSAFE = re.compile(r"[^A-Za-z0-9_./-]")
+_KIND_PREFIXES = ("check", "compare", "access")  # `<kind>:<slug>/<dataset>` labels
+
+
+def query_tags(label: str, env: str | None = None) -> list[QueryTag]:
+    """The same label as Statement Execution API query tags (decision 0023, change of 2 Dec 2026).
+
+    `system.query.history.query_tags` keeps them for every reader, while `statement_text` (and with it the comment
+    from query_tag) shows `<REDACTED>` to anyone who is not an account admin or in `databricks_pii_access`. Keys:
+    `lakeboard_kind` (dataset, check, compare, access, usage, grants, ...), `lakeboard_env`, and `lakeboard_dataset`
+    (`<slug>/<dataset>`) for dataset, check, compare and access labels. Values keep only letters, digits and
+    `_ . / -`, at most 128 characters (the query tag limit)."""
+    label = _TAG_UNSAFE.sub("", label or "") or "other"
+    kind, _, rest = label.partition(":")
+    if rest and kind in _KIND_PREFIXES:
+        dataset = rest
+    elif "/" in label:
+        kind, dataset = "dataset", label
+    else:
+        kind, dataset = label, ""
+
+    def clean(value: str, default: str) -> str:
+        return _TAG_VALUE_UNSAFE.sub("", value)[:128] or default
+
+    tags = [QueryTag(key="lakeboard_kind", value=clean(kind, "other")),
+            QueryTag(key="lakeboard_env", value=clean(env if env is not None else _query_env(), "unknown"))]
+    if dataset:
+        tags.append(QueryTag(key="lakeboard_dataset", value=clean(dataset, "other")))
+    return tags
+
+
 def run_sql(client: WorkspaceClient, sql: str, params: list[StatementParameterListItem], *, dataset: str = "",
             tag: str = "") -> dict:
     """Runs one statement as `client`. `dataset` (slug/id) is logged and tagged; `tag` labels other statements
     (access checks) in query history without logging them as dataset queries."""
     if not WAREHOUSE_ID:
         raise QueryError("DATABRICKS_WAREHOUSE_ID is not set")
-    sql = tagged(sql, dataset or tag)
+    label = dataset or tag
+    sql = tagged(sql, label)
     started = time.monotonic()
     statement_id = None
     outcome = "failed"
@@ -118,6 +151,7 @@ def run_sql(client: WorkspaceClient, sql: str, params: list[StatementParameterLi
         r = client.statement_execution.execute_statement(
             statement=sql, warehouse_id=WAREHOUSE_ID, parameters=params or None, wait_timeout="30s",
             disposition=Disposition.INLINE, format=Format.JSON_ARRAY, on_wait_timeout=None,
+            query_tags=query_tags(label),
         )
         statement_id = r.statement_id
         deadline = time.monotonic() + QUERY_TIMEOUT

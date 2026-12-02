@@ -148,6 +148,7 @@ def test_usage_rows_are_batched_with_bound_values(monkeypatch):
     call = Client.statement_execution.calls[0]
     tag, statement = call["statement"].split("\n", 1)
     assert tag == "/* lakeboard:usage prod */"  # labelled in query history (decision 0023)
+    assert {t.key: t.value for t in call["query_tags"]} == {"lakeboard_kind": "usage", "lakeboard_env": "prod"}
     assert statement.startswith("INSERT INTO IDENTIFIER(:usage_table)")
     assert call["statement"].count("(:event_time") == 2
     assert "main.governance.lakeboard_usage" not in call["statement"] and "o'neill" not in call["statement"]

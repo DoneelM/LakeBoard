@@ -61,7 +61,7 @@ def main() -> int:
     from databricks.sdk import WorkspaceClient
     from databricks.sdk.service.sql import StatementState
 
-    from portal.data import tagged  # the query tag (decision 0023)
+    from portal.data import query_tags, tagged  # the query tags (decision 0023)
 
     w = WorkspaceClient(profile=a.profile)
     try:
@@ -106,7 +106,7 @@ def main() -> int:
     failed = 0
     for sql in statements if a.apply else []:
         r = w.statement_execution.execute_statement(statement=tagged(sql, "grants", a.env), warehouse_id=a.warehouse,
-                                                    wait_timeout="50s")
+                                                    wait_timeout="50s", query_tags=query_tags("grants", a.env))
         while r.status.state in (StatementState.PENDING, StatementState.RUNNING):
             time.sleep(2)
             r = w.statement_execution.get_statement(r.statement_id)

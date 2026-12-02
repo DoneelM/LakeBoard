@@ -5,8 +5,9 @@ from types import SimpleNamespace
 
 from portal import data
 from portal.registry import load_all
-from scripts.query_review import (GIB, MIB, Match, Run, Targets, Thresholds, attribute, flags, pct, pruning_pct,
-                                  render, targets_for)
+import scripts.query_review as qr
+from scripts.query_review import (GIB, MIB, REDACTED, Match, Run, Targets, Thresholds, attribute, attribute_runs,
+                                  datasets_for, flags, pct, pruning_pct, render, targets_for)
 
 DAILY = "-- Trips per day across the whole sample, with fares and distance, for the date range picked.\n" \
         "-- One row per day.\nSELECT to_date(tpep_pickup_datetime) AS day, count(*) AS trips\n" \
@@ -46,8 +47,31 @@ def test_run_sql_sends_the_tagged_statement_with_parameters_unchanged(monkeypatc
     assert data.run_sql(client, "SELECT :date_from AS v", params, dataset="city-trips/daily")["rows"] == [["2016-01-01"]]
     assert sent["statement"] == "/* lakeboard:city-trips/daily prod */\nSELECT :date_from AS v"
     assert sent["parameters"] == params
+    assert sent_tags(sent) == {"lakeboard_kind": "dataset", "lakeboard_env": "prod", "lakeboard_dataset": "city-trips/daily"}
     data.run_sql(client, "SELECT * FROM (\nSELECT 1\n) AS lakeboard_access LIMIT 0", [], tag="access:city-trips/daily")
     assert sent["statement"].startswith("/* lakeboard:access:city-trips/daily prod */\nSELECT * FROM (")
+    assert sent_tags(sent) == {"lakeboard_kind": "access", "lakeboard_env": "prod", "lakeboard_dataset": "city-trips/daily"}
+
+
+def sent_tags(sent: dict) -> dict:
+    return {t.key: t.value for t in sent["query_tags"]}
+
+
+def tags_for(label, env="prod"):
+    return {t.key: t.value for t in data.query_tags(label, env)}
+
+
+def test_query_tags_carry_kind_env_and_dataset():
+    assert tags_for("check:city-trips/daily", "dev") == \
+        {"lakeboard_kind": "check", "lakeboard_env": "dev", "lakeboard_dataset": "city-trips/daily"}
+    assert tags_for("compare:city-trips/daily", "dev")["lakeboard_kind"] == "compare"
+    assert tags_for("grants", "test") == {"lakeboard_kind": "grants", "lakeboard_env": "test"}
+    assert tags_for("", "prod") == {"lakeboard_kind": "other", "lakeboard_env": "prod"}
+    odd = tags_for("x*/ DROP: " + "a" * 200, "pr od")
+    assert odd["lakeboard_env"] == "prod"
+    assert all(len(v) <= 128 and not set(v) & set(":*, ") for v in odd.values())  # the 128-character tag limit
+    for t in data.query_tags("city-trips/daily", "prod"):  # keys must avoid , : - / = . (query tag rules)
+        assert not set(t.key) & set(",:-/=.")
 
 
 def test_every_dataset_still_attributes_when_tagged():
@@ -56,20 +80,23 @@ def test_every_dataset_still_attributes_when_tagged():
     for d in boards.values():
         for ds in d.datasets.values():
             label = f"{d.slug}/{ds.id}"
-            assert attribute(data.tagged(ds.sql, label, "prod"), targets) == Match(label, "tag")
+            assert attribute(data.tagged(ds.sql, label, "prod"), targets) == Match(label, "tag", env="prod")
+            assert attribute(REDACTED, targets, tags_for(label)) == Match(label, "query_tags", env="prod")  # masked
             assert attribute(ds.sql, targets).label == label  # untagged history (before decision 0023)
 
 
 # --- attribution ----------------------------------------------------------------------------------------------------
 
 def test_tagged_statements():
-    assert attribute("/* lakeboard:city-trips/daily prod */\nSELECT 1", TARGETS) == Match("city-trips/daily", "tag")
+    assert attribute("/* lakeboard:city-trips/daily prod */\nSELECT 1", TARGETS) == \
+        Match("city-trips/daily", "tag", env="prod")  # the comment's second field is the environment
     assert attribute("/* lakeboard:check:city-trips/daily dev */\nSELECT * FROM (x) LIMIT 0", TARGETS) == \
-        Match("city-trips/daily", "tag", "check")
+        Match("city-trips/daily", "tag", "check", "dev")
     assert attribute("/* lakeboard:compare:city-trips/daily dev */\nSELECT 1", TARGETS).kind == "check"
     assert attribute("/* lakeboard:access:city-trips/daily prod */\nSELECT 1", TARGETS) == \
-        Match("city-trips/daily", "tag", "probe")
-    assert attribute("/* lakeboard:usage prod */\nINSERT INTO x VALUES (1)", TARGETS) == Match("usage", "tag", "other")
+        Match("city-trips/daily", "tag", "probe", "prod")
+    assert attribute("/* lakeboard:usage prod */\nINSERT INTO x VALUES (1)", TARGETS) == \
+        Match("usage", "tag", "other", "prod")
     assert attribute("/* lakeboard:grants prod */\nGRANT SELECT ON TABLE a.b.c TO `x`", TARGETS).kind == "other"
     assert attribute("/* lakeboard:no-such-board/x prod */\nSELECT 1", TARGETS).kind == "other"  # e.g. a manual test
     assert attribute("/* portal:city-trips/daily prod */\nSELECT 1", TARGETS).label is None  # another project's tag
@@ -174,7 +201,7 @@ def test_report_counts_people_and_never_names_them():
     assert "| Dataset runs attributed | 3 |" in md
     assert "| `check.py` and `compare_snapshot.py` runs, not counted below | 1 |" in md
     assert "| Shared-data access checks (`LIMIT 0`), counted apart | 1 |" in md
-    assert "| Not attributed (other tools on the same client, ambiguous or unknown SQL) | 1 |" in md
+    assert "| Not attributed (other tools on the same client, ambiguous, masked or unknown SQL) | 1 |" in md
     assert "2 logged dataset statements, 1 found in history, 1 attributed to the same dataset" in md
     assert "| `city-trips/daily` | 2 / 1 | 2 | 0 | 0 | 1 |" in md  # viewer / app runs, viewers, cache, failed, access
     assert "hash-a" not in md and "@" not in md
@@ -186,3 +213,132 @@ def test_report_with_flags_lists_rules_and_examples():
     md = render("dev", "wh", 7, texts, runs, TARGETS)
     assert "## Flagged datasets" in md and "| `city-trips/daily` | spill |" in md and "`s0`" in md
     assert "- **slow-p95**:" in md
+
+
+# --- query tags, masked text, environments and idle datasets (decision 0023, change of 2 Dec 2026) -------------------
+
+def test_query_tags_come_first():
+    nl = chr(10)
+    # the tags win over a comment and text that name another dataset
+    assert attribute("/* lakeboard:city-trips/daily dev */" + nl + DAILY, TARGETS, tags_for("city-trips/pickups")) == (
+        Match("city-trips/pickups", "query_tags", env="prod"))
+    assert attribute(REDACTED, TARGETS, tags_for("check:city-trips/daily", "dev")) == (
+        Match("city-trips/daily", "query_tags", "check", "dev"))
+    assert attribute(REDACTED, TARGETS, tags_for("compare:city-trips/daily")).kind == "check"
+    assert attribute(REDACTED, TARGETS, tags_for("access:city-trips/daily")) == (
+        Match("city-trips/daily", "query_tags", "probe", "prod"))
+    assert attribute(REDACTED, TARGETS, tags_for("usage")) == Match("usage", "query_tags", "other", "prod")
+    assert attribute(REDACTED, TARGETS, tags_for("grants")).kind == "other"
+    assert attribute(REDACTED, TARGETS, {"lakeboard_kind": "probe", "lakeboard_dataset": "city-trips/x"}).kind == "other"
+    assert attribute(DAILY, TARGETS, {"team": "x"}) == Match("city-trips/daily", "exact")  # other tools' tags
+    assert attribute(REDACTED, TARGETS, {"portal_dataset": "city-trips/daily"}).label is None  # another project's
+    assert attribute(REDACTED, TARGETS).label is None
+
+
+def history(*records):
+    """(texts, runs) from (statement text, tags, Run keyword arguments) records, one text hash per distinct text."""
+    distinct = sorted({t for t, _, _ in records})
+    texts, runs = {}, []
+    for i, (text, tags, kw) in enumerate(records):
+        h = f"h{distinct.index(text)}"
+        texts[h] = text
+        runs.append((h, run(i, tags=tags or {}, **kw), f"2026-11-2{i % 10}T01:00:00"))
+    return texts, runs
+
+
+def test_runs_tagged_for_another_environment_are_counted_apart():
+    nl = chr(10)
+    texts, runs = history(
+        (REDACTED, tags_for("city-trips/daily", "prod"), {}),
+        (REDACTED, tags_for("city-trips/daily", "dev"), {}),
+        (REDACTED, tags_for("access:city-trips/daily", "dev"), {}),
+        ("/* lakeboard:city-trips/daily test */" + nl + DAILY, None, {}),
+        ("/* lakeboard:city-trips/daily prod */" + nl + DAILY, None, {}),
+        (DAILY, None, {}),  # untagged text: no environment, counted as prod
+    )
+    a = attribute_runs("prod", texts, runs, TARGETS)
+    assert len(a.by_label["city-trips/daily"]) == 3 and not a.access_checks
+    assert a.other_env == {"dev": 2, "test": 1}
+    assert a.methods == {"query_tags": 1, "tag": 1, "exact": 1}
+    md = render("prod", "wh", 14, texts, runs, Targets(TARGETS))
+    assert "| Tagged for another environment, not counted below | 3 (dev: 2, test: 1) |" in md
+    assert "| `city-trips/daily` | 3 / 0 |" in md
+    assert "Runs matched by SQL text carry no environment" in md
+    dev = attribute_runs("dev", texts, runs, TARGETS)
+    assert len(dev.by_label["city-trips/daily"]) == 2 and dev.access_checks == {"city-trips/daily": 1}
+    assert dev.other_env == {"prod": 2, "test": 1}
+
+
+def test_masked_text_warns_and_tags_still_attribute():
+    masked = [(REDACTED, None, {"viewer": f"v{i}"}) for i in range(8)]
+    texts, runs = history(*masked, (REDACTED, tags_for("city-trips/daily"), {}))
+    a = attribute_runs("prod", texts, runs, TARGETS)
+    assert a.redacted == 9 and a.tagged == 1 and a.masked and a.attributed == 1
+    md = render("prod", "wh", 14, texts, runs, Targets(TARGETS))
+    assert "> **Warning:** Statement text is masked for you: 9 of 9" in md
+    assert "databricks_pii_access" in md and "account admin" in md
+    assert f"| &nbsp;&nbsp;with statement text masked (`{REDACTED}`) for the reader | 9 |" in md
+    # mostly tagged (the tagged app deployed): attributed, no warning
+    texts, runs = history(*[(REDACTED, tags_for("city-trips/daily"), {}) for _ in range(5)], (REDACTED, None, {}))
+    a = attribute_runs("prod", texts, runs, TARGETS)
+    assert not a.masked and a.attributed == 5
+    assert "Warning" not in render("prod", "wh", 14, texts, runs, Targets(TARGETS))
+    # unmasked text: no warning either
+    texts, runs = history((DAILY, None, {}), ("SELECT 1", None, {}))
+    assert not attribute_runs("prod", texts, runs, TARGETS).masked
+
+
+def test_datasets_with_no_runs_are_listed():
+    texts, runs = history((DAILY, None, {}))
+    md = render("prod", "wh", 14, texts, runs, Targets(TARGETS), datasets=sorted(TARGETS))
+    assert "## Not run in the window" in md
+    assert "2 of 3 current prod datasets have no attributed run" in md
+    assert "- `city-trips/dropoffs`" in md and "- `city-trips/pickups`" in md
+    assert "| `city-trips/pickups` | 0 / 0 | 0 | 0 | 0 | 0 | – / – | – / – | – | – | – | – |" in md
+    assert "| `city-trips/pickups` | – | – / – | – | – | – | – | – | – |" in md
+    assert md.count("`city-trips/pickups`") == 3  # the list and the two tables, not the top-5 headlines
+    everything = render("prod", "wh", 14, *history(*[(TARGETS[k], None, {}) for k in TARGETS]), Targets(TARGETS),
+                        datasets=sorted(TARGETS))
+    assert "Every current prod dataset has at least one attributed run." in everything
+
+
+def test_datasets_for_lists_every_current_dataset():
+    boards = load_all(env="prod")
+    labels = datasets_for(boards, "prod")
+    assert labels == sorted(labels) and labels
+    expected = {f"{d.slug}/{ds.id}" for d in boards.values() if "prod" in d.environments and not d.errors
+                for ds in d.datasets.values() if not ds.todo}
+    assert set(labels) == expected
+
+
+def test_fetch_reads_the_tag_columns(monkeypatch):
+    calls = []
+
+    def fake_execute(w, warehouse, sql, params):
+        calls.append(sql)
+        if len(calls) == 1:
+            return [["h1", REDACTED, "2"]]
+        row = ["s1", "h1", "false", "v", "FINISHED"] + ["1"] * 11 + ["false", "2026-11-20T01:00:00"]
+        return [row + ["dataset", "prod", "city-trips/daily"], row + [None, None, None]]
+
+    monkeypatch.setattr(qr, "_execute", fake_execute)
+    texts, runs = qr.fetch(None, "wh", 14, "sp", False)
+    assert texts == {"h1": REDACTED}
+    assert runs[0][1].tags == {"lakeboard_kind": "dataset", "lakeboard_env": "prod", "lakeboard_dataset": "city-trips/daily"}
+    assert runs[1][1].tags == {}
+    assert "map_contains_key(query_tags, 'lakeboard_kind')" in calls[0] and "query_tags['lakeboard_dataset']" in calls[1]
+
+
+def test_main_exits_2_when_masked_text_leaves_nothing_attributed(monkeypatch, capsys):
+    import databricks.sdk
+
+    monkeypatch.setattr(databricks.sdk, "WorkspaceClient", lambda profile=None: None)
+    texts, runs = history(*[(REDACTED, None, {}) for _ in range(3)])
+    monkeypatch.setattr(qr, "fetch", lambda *a: (texts, runs))
+    args = ["--env", "prod", "--profile", "p", "--warehouse", "wh", "--app-sp", "sp"]
+    assert qr.main(args) == 2
+    err = capsys.readouterr().err
+    assert "databricks_pii_access" in err and "ERROR" in err
+    texts, runs = history((REDACTED, tags_for("city-trips/daily"), {}))
+    monkeypatch.setattr(qr, "fetch", lambda *a: (texts, runs))
+    assert qr.main(args) == 0
