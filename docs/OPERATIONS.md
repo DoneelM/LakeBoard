@@ -45,8 +45,8 @@ folders when you add your own, or keep them out of prod with `environments: [dev
 
 ## Ask Genie
 
-Dashboards with a `genie:` block show an "Ask Genie about this dashboard…" bar, in the environments that have a
-space id. The sample dashboards ship without one; add your own space id to try it.
+Dashboards with a `genie:` block show an "Ask Genie" button at the bottom right, in the environments that have a
+space id. It opens a side panel, and the dashboard narrows to make room (decision 0022). The sample dashboards ship without one; add your own space id to try it.
 
 **Who can use it.** The portal asks Genie as the person viewing the page, never as the app. So a person needs:
 
@@ -65,7 +65,7 @@ is asked once to consent to the new scope the next time they open the portal. No
 workspace admin has limited which scopes apps may request (Settings → Development), `genie` must be allowed, or
 the deployment fails.
 
-**No chat bar** on a dashboard means one of: it has no `genie:` block, it has no space id for this environment, or
+**No Ask Genie button** on a dashboard means one of: it has no `genie:` block, it has no space id for this environment, or
 it failed validation (`/api/health`).
 
 **Cost.** Each question runs one or more SQL statements on the Genie space's warehouse, as the viewer. Questions are
@@ -353,7 +353,7 @@ and [Databricks Apps monitoring](https://docs.databricks.com/aws/en/dev-tools/da
 | Map tiles don't appear | The network blocks `tile.openstreetmap.org`. The points still plot |
 | Deployment fails on "Run every dataset" | A view the SQL uses doesn't exist in that environment's catalog yet, or the deploying service principal can't read it |
 | First load of a page is slow | The cache was empty (after a deployment, restart or a scheduled stop), the warehouse was busy, or the views are slow. See [How data refreshes](#how-data-refreshes). Use `cache: shared` with `warm:` if everyone sees the same data, raise `cache_ttl`, or build a pre-aggregated table |
-| No "Ask Genie" bar | The dashboard has no Genie space for this environment (see "Ask Genie" above) |
+| No "Ask Genie" button | The dashboard has no Genie space for this environment (see "Ask Genie" above) |
 | "You can't use Genie for this dashboard yet" | The person lacks `CAN RUN` on the Genie space. Add them (or their group) in the space's Share dialog |
 | "The portal doesn't have your permission to use Genie yet" | The person hasn't consented to the `genie` scope, or the app was deployed without it. Reload the portal; check `user_api_scopes` in `resources/portal.app.yml` |
 | "Genie couldn't answer that. … INSUFFICIENT_PERMISSIONS …" | The person can use the space but lacks `SELECT` on a view it reads. Grant it in Unity Catalog |

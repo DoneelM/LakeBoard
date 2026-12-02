@@ -8,7 +8,7 @@ deployed to dev, test and prod like any other code. That makes it a practical wa
 folder at a time. Claude Code, Codex and other coding agents can write a whole dashboard against the same
 documented contract. Queries run as the person viewing the page. Per-viewer caching preserves Unity Catalog row
 filters and column masks; opt-in shared caching checks reader access and requires identical results for every
-permitted viewer. Every page shows how fresh its data is, and a dashboard can add an "Ask Genie" bar that answers
+permitted viewer. Every page shows how fresh its data is, and a dashboard can add an "Ask Genie" side panel that answers
 questions with the viewer's own access.
 
 ![City Trips in the running app's dark theme: a headline on the January 2016 blizzard, KPI tiles with trends, and trips per day against a normal day](docs/images/city-trips.jpg)
@@ -159,7 +159,8 @@ the optional in-dashboard Ask Genie integration uses a curated Genie agent and i
   time-to-live per dataset, startup-only or scheduled warming, and explicit app-auth datasets.
 - **Freshness label.** "Data as of 10:42 am" in the title bar, with a panel showing how each dataset is cached and
   whether the source tables have changed since (from Unity Catalog metadata).
-- **Ask Genie** about a dashboard, with the page's filters sent as context. Answers show the table and the SQL.
+- **Ask Genie** about a dashboard, with the page's filters sent as context. Answers open in a side panel next to the
+  dashboard and show the table and the SQL.
 - **A page kit** (`kit`): filters, KPI tiles, sortable tables with CSV and Excel export, bars, lines, maps, number
   formats. Light and dark themes from one block of CSS variables; the name, logo and locale are configuration.
 - **Strict browser sandbox.** A Content-Security-Policy keeps pages from loading or sending anything to other sites. Pages can be framed by the app itself and by the workspace (`DATABRICKS_HOST`). Add further https origins, space- or comma-separated, in `FRAME_ANCESTORS` (each must be `https://host` or `https://host:port`, with no path or wildcard). A bad `DATABRICKS_HOST` or `FRAME_ANCESTORS` entry stops the app at start-up. `X-Frame-Options: SAMEORIGIN` is sent only when no other origin is allowed.
