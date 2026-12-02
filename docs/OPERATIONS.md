@@ -209,14 +209,34 @@ The cache only decides how often the portal asks again. It cannot make data newe
 
 ### Profile a slow dataset
 
-Search the app's application logs for `dataset_query`. Each warehouse execution includes the dashboard and dataset,
-Databricks statement ID when available, elapsed milliseconds and outcome. Elapsed time covers submission, wait and result
-download. Result-cache hits do not generate a query event. The event omits SQL text, parameter values, result rows and
-viewer identity.
+Every statement LakeBoard runs starts with a tag line, `/* lakeboard:<slug>/<dataset> <env> */`. Shared-data access
+checks are `lakeboard:access:<slug>/<dataset>`, page-view inserts `lakeboard:usage`, `check.py` runs
+`lakeboard:check:<slug>/<dataset>`, `compare_snapshot.py` runs `lakeboard:compare:<slug>/<dataset>` and
+`grant_app_access.py --apply` runs `lakeboard:grants`. Search Query History for `lakeboard:<slug>/<dataset>` to find a
+dataset's runs, whoever ran them (decision 0023).
 
-Find the statement ID in Databricks SQL Query History and open its Query Profile. Compare scan bytes, file pruning
-and execution time for the same parameters, warehouse and cache conditions, and verify the result still matches.
-Performance Insights can suggest changes such as using the existing report date range to filter a clustering key.
+For every dataset at once, run the query review. It is read-only and needs `SELECT` on `system.query.history` (whose
+rows arrive about an hour late) and `CAN USE` on the warehouse:
+
+```
+python scripts/query_review.py --env prod --profile <profile> --warehouse <id> --days 14 --out usage/query-review-<date>.md
+```
+
+It lists runs, viewer counts (never names), access checks, p50/p95 time, queueing, compile time, bytes, pruning,
+spill and cache hits per dataset, split into viewer and app (warming) runs, and flags datasets that look like the
+Query Profile performance insights (poor pruning on a big scan, spill, queueing, long compile, a big scan with few
+rows out, slow p95), with example statement IDs. Open an ID in Databricks Query History, then Query Profile, to see
+the insights and "Optimize with Genie Code". `--warehouse` defaults to `DATABRICKS_WAREHOUSE_ID`; the app's service
+principal is looked up from the app (`--app` if you renamed it, or give it with `--app-sp`). The report names your
+warehouse and statement IDs, so keep it out of a public repository: `usage/` is gitignored.
+
+Before changing anything, compare the old and new results row for row and the scan bytes, pruning and time for
+equivalent inputs; decision 0023 has the steps. Changes to the tables themselves are DDL for whoever owns them.
+
+The app's application log also has a `dataset_query` line per run, with the dashboard and dataset, statement ID when
+available, elapsed milliseconds (submission, waiting and result download) and outcome. Result-cache hits in the app do
+not generate one, and the line omits SQL text, parameter values, result rows and viewer identity. It only reaches back
+to the last restart. `--app-log <saved log>` cross-checks those statement IDs against the review's attribution.
 [Query history](https://docs.databricks.com/aws/en/sql/user/queries/query-history) ·
 [Query performance insights](https://docs.databricks.com/aws/en/sql/user/queries/performance-insights)
 

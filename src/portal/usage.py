@@ -15,6 +15,7 @@ import time
 
 from databricks.sdk.service.sql import StatementParameterListItem, StatementState
 
+from .data import tagged
 from .settings import USAGE_TABLES
 
 log = logging.getLogger("portal.usage")
@@ -43,7 +44,7 @@ def record(event: str, env: str, user_email: str, dashboard: str | None = None) 
                 _queue.append((now.strftime("%Y-%m-%d %H:%M:%S"), event, env, dashboard, user_email))
 
 
-def _insert(client, warehouse_id: str, table: str, rows: list[tuple]) -> None:
+def _insert(client, warehouse_id: str, table: str, rows: list[tuple], env: str | None = None) -> None:
     if not TABLE_NAME_RE.fullmatch(table):
         raise ValueError("Usage table must be a catalog.schema.table name")
     params = [StatementParameterListItem(name="usage_table", type="STRING", value=table)]
@@ -54,6 +55,7 @@ def _insert(client, warehouse_id: str, table: str, rows: list[tuple]) -> None:
             params.append(StatementParameterListItem(name=f"{col}{i}", type="TIMESTAMP" if col == "event_time" else "STRING", value=value))
     # Only the fixed column list and generated parameter markers build SQL text.
     sql = "INSERT INTO IDENTIFIER(:usage_table) (" + ", ".join(COLUMNS) + ") VALUES " + ", ".join(values)
+    sql = tagged(sql, "usage", env)  # labelled in query history (decision 0023)
     r = client.statement_execution.execute_statement(statement=sql, warehouse_id=warehouse_id, parameters=params, wait_timeout="50s")
     deadline = time.time() + 120
     while r.status.state in (StatementState.PENDING, StatementState.RUNNING) and time.time() < deadline:
@@ -74,6 +76,6 @@ async def flush_loop(app_client_factory, warehouse_id: str, env: str) -> None:
         if not batch:
             continue
         try:
-            await asyncio.to_thread(_insert, app_client_factory(), warehouse_id, table, batch)
+            await asyncio.to_thread(_insert, app_client_factory(), warehouse_id, table, batch, env)
         except Exception as e:  # usage is best-effort
             log.warning("could not write %d usage rows to %s: %s", len(batch), table, str(e)[:300])

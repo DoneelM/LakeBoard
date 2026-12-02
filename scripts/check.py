@@ -40,7 +40,7 @@ def main() -> int:
     from databricks.sdk import WorkspaceClient
     from databricks.sdk.service.sql import StatementState
 
-    from portal.data import bind
+    from portal.data import bind, tagged
 
     w = WorkspaceClient(profile=args.profile) if args.profile else WorkspaceClient()
     for d in boards.values():
@@ -54,7 +54,8 @@ def main() -> int:
                 continue
             params = bind(d, ds, {})  # the same binding the app uses, so defaults such as @week_start resolve
             t0 = time.time()
-            r = w.statement_execution.execute_statement(statement=f"SELECT * FROM ({ds.sql}) LIMIT 0", warehouse_id=args.warehouse,
+            sql = tagged(f"SELECT * FROM ({ds.sql}) LIMIT 0", f"check:{d.slug}/{ds.id}", args.env)  # decision 0023
+            r = w.statement_execution.execute_statement(statement=sql, warehouse_id=args.warehouse,
                                                         parameters=params or None, wait_timeout="50s")
             while r.status.state in (StatementState.PENDING, StatementState.RUNNING):
                 time.sleep(3)

@@ -61,6 +61,8 @@ def main() -> int:
     from databricks.sdk import WorkspaceClient
     from databricks.sdk.service.sql import StatementState
 
+    from portal.data import tagged  # the query tag (decision 0023)
+
     w = WorkspaceClient(profile=a.profile)
     try:
         app = w.apps.get(app_name)
@@ -103,7 +105,8 @@ def main() -> int:
     statements += metadata
     failed = 0
     for sql in statements if a.apply else []:
-        r = w.statement_execution.execute_statement(statement=sql, warehouse_id=a.warehouse, wait_timeout="50s")
+        r = w.statement_execution.execute_statement(statement=tagged(sql, "grants", a.env), warehouse_id=a.warehouse,
+                                                    wait_timeout="50s")
         while r.status.state in (StatementState.PENDING, StatementState.RUNNING):
             time.sleep(2)
             r = w.statement_execution.get_statement(r.statement_id)

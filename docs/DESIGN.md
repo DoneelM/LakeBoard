@@ -70,7 +70,7 @@ src/                           ← app source (bundle source_code_path)
   templates/shell.html         the page frame: left navigation, title bar
   dashboards/<slug>/           dashboard.yml, index.html, sql/*.sql, README.md (artifact pages: assets/)
 scripts/                       new_dashboard.py, check.py, run_local.ps1 / run_local.sh, grant_app_access.py,
-                               build_sources_map.py, powerbi_usage.py
+                               build_sources_map.py, powerbi_usage.py, query_review.py
 tests/                         pytest: every dashboard valid; the rules reject what they should
 docs/                          DESIGN, DASHBOARD_WORKFLOW, BUSINESS_AUTHORS, AUTHORING, PROMOTION, MIGRATION,
                                OPERATIONS, decisions/
@@ -170,7 +170,10 @@ views. The portal then enforces it automatically, for every dashboard and for Ge
   the same result through the usual access and TTL checks, with a body-free 304 on a matching cache hit.
   Refresh all bypasses the result cache for every loaded dataset.
 - **Query profiling:** application logs record the Databricks statement ID, outcome and app-side elapsed time
-  for every dataset execution, including background warming. Use the ID to open the query profile.
+  for every dataset execution, including background warming. Use the ID to open the query profile. Every statement
+  also starts with a `/* lakeboard:<slug>/<dataset> <env> */` tag line (`data.query_tag`), so Query History shows which
+  dataset it came from, and `scripts/query_review.py` reports each dataset's performance from
+  `system.query.history` (decision 0023).
 - **Background warming:** `auth: app` datasets are re-run every `cache_ttl`, so slow sources (for example a
   federated table that takes minutes to scan) never block a reader. Shared datasets with a `warm:` list are
   refreshed at the `warm.times` in `src/environments.yml`.

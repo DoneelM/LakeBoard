@@ -84,6 +84,10 @@ source tables last changed is found automatically; don't put times that change i
 - Use `:name` for filter values and declare each one under `params`. Never build SQL from text in the page.
 - Aggregate in SQL to the grain the page needs. Aim for under 100,000 rows; the hard limit is 500,000.
 - Queries run as the person viewing the page, so they only return what that person may see in Unity Catalog.
+- When LakeBoard runs a file it puts a comment line in front of it, `/* lakeboard:<slug>/<dataset> <env> */`, so
+  Databricks Query History shows which dataset a run came from. The file itself is unchanged and there is nothing
+  to add. A leading `--` comment saying what the query returns helps the query review match runs from before the tag
+  ([OPERATIONS.md](OPERATIONS.md#profile-a-slow-dataset), decision 0023).
 
 ## 4. The page (`index.html`)
 

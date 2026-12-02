@@ -5,6 +5,7 @@ import asyncio
 import json
 import logging
 import os
+import re
 import threading
 import time
 from contextlib import contextmanager
@@ -15,7 +16,7 @@ from databricks.sdk import WorkspaceClient
 from databricks.sdk.service.sql import Disposition, Format, StatementParameterListItem, StatementState
 
 from .registry import Dashboard, Dataset
-from .settings import WARM, now_local, resolve_default
+from .settings import WARM, current_env, now_local, resolve_default
 
 log = logging.getLogger("portal.data")
 WAREHOUSE_ID = os.getenv("DATABRICKS_WAREHOUSE_ID", "")
@@ -73,9 +74,43 @@ def bind(dashboard: Dashboard, ds: Dataset, raw: dict) -> list[StatementParamete
     return items
 
 
-def run_sql(client: WorkspaceClient, sql: str, params: list[StatementParameterListItem], *, dataset: str = "") -> dict:
+_TAG_UNSAFE = re.compile(r"[^A-Za-z0-9_./:-]")
+_tag_env: str | None = None
+
+
+def _query_env() -> str:
+    """The environment named in query tags: current_env(), resolved once; "unknown" if it can't be resolved."""
+    global _tag_env
+    if _tag_env is None:
+        try:
+            _tag_env = current_env()
+        except ValueError:
+            _tag_env = "unknown"
+    return _tag_env
+
+
+def query_tag(label: str, env: str | None = None) -> str:
+    """`/* lakeboard:<label> <env> */`, the first line of every statement LakeBoard runs (decision 0023).
+
+    Query history then shows which dashboard and dataset a statement came from (scripts/query_review.py). Only
+    letters, digits and `_ . / : -` are kept, so a label can never close the comment."""
+    label = _TAG_UNSAFE.sub("", label or "") or "other"
+    env = _TAG_UNSAFE.sub("", env if env is not None else _query_env()) or "unknown"
+    return f"/* lakeboard:{label} {env} */"
+
+
+def tagged(sql: str, label: str, env: str | None = None) -> str:
+    """sql with the query tag on its own first line. Parameter markers and the SQL itself are unchanged."""
+    return query_tag(label, env) + "\n" + sql
+
+
+def run_sql(client: WorkspaceClient, sql: str, params: list[StatementParameterListItem], *, dataset: str = "",
+            tag: str = "") -> dict:
+    """Runs one statement as `client`. `dataset` (slug/id) is logged and tagged; `tag` labels other statements
+    (access checks) in query history without logging them as dataset queries."""
     if not WAREHOUSE_ID:
         raise QueryError("DATABRICKS_WAREHOUSE_ID is not set")
+    sql = tagged(sql, dataset or tag)
     started = time.monotonic()
     statement_id = None
     outcome = "failed"

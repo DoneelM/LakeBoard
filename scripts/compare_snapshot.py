@@ -242,7 +242,8 @@ def main(argv: list[str] | None = None) -> int:
         overrides[k.strip()] = v
     try:
         sql, params, snapshot, saved = load(a.slug, a.dataset, a.env, overrides)
-        live = run_query(a.profile, a.warehouse, sql, params)
+        from portal.data import tagged  # the query tag: counted apart in query history (decision 0023)
+        live = run_query(a.profile, a.warehouse, tagged(sql, f"compare:{a.slug}/{a.dataset}", a.env), params)
     except SystemExit as e:
         print(f"error: {e}", file=sys.stderr)
         return 2

@@ -67,3 +67,4 @@ this repository.
 | [0019](0019-fail-closed-host-resolution.md) | Fail closed when the workspace host is unmatched or, in a deployed app, empty | Accepted |
 | [0020](0020-deploy-updates-an-existing-app.md) | Deploy updates an app that already exists | Accepted |
 | [0021](0021-kit-motion-and-city-trips-flagship.md) | Dashboards that lead with a finding: kit upgrade, City Trips flagship, TPC-H samples removed | Accepted |
+| [0023](0023-query-review.md) | Query review: tag every statement and report dataset performance from query history | In progress |
