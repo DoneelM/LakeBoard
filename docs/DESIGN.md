@@ -237,17 +237,23 @@ and the `brand:` logo; nothing else. The block also defines the artifact theme t
 when the page loads.
 
 ## Ask Genie
-A dashboard with a `genie:` block ([AUTHORING.md](AUTHORING.md)) gets a chat bar at the bottom of the page, like the
-one on Databricks AI/BI dashboards. The shell adds it (`static/genie.js`); pages don't build their own.
+A dashboard with a `genie:` block ([AUTHORING.md](AUTHORING.md)) gets an "Ask Genie" button, with a genie lamp, at
+the bottom right of the page. The shell adds it (`static/genie.js`, `static/genie.css`); pages don't build their own.
+
+- **A side panel that doesn't cover the dashboard** (decision 0022). The button opens a panel down the right-hand
+  side, `clamp(360px, 30vw, 480px)` wide (`--pg-w`). Opening it adds `pg-docked` to the page, which gives `.pn-main`
+  a right margin the width of the panel, so the dashboard narrows instead of being covered, and fires a window
+  `resize` event (open and close) so charts redraw at the new width. Below 900px wide the panel covers the page.
+  The panel is a `complementary` region, not a dialog; Escape closes it and focus returns to the button.
 
 - **One Genie space per dashboard, per environment.** The manifest names the space id for each environment. No id,
-  no bar. Spaces are built and owned by the data team in the workspace; the portal never creates or changes them.
+  no button. Spaces are built and owned by the data team in the workspace; the portal never creates or changes them.
 - **Genie Conversation API, as the viewer.** The portal's backend calls `start-conversation`, `messages`,
   `get message`, `query-result` and `feedback` for that space with the viewer's own token (the app's `genie` user
   scope), the same way dataset queries use their token. The browser only ever talks to the portal (the CSP is
   unchanged), and the portal never calls Genie as its service principal. If it did, everyone would see whatever the
   app can read, Unity Catalog row filters would stop applying, and Genie's history would show one user for all.
-  For the same reason the bar is refused on dashboards that read data as the app (`auth: app`).
+  For the same reason Ask Genie is refused on dashboards that read data as the app (`auth: app`).
 - **Why Ask Genie uses a curated space rather than Genie One.** Genie One answers across all the data a person
   can see, without a curated space. A dashboard needs answers that use the same views and definitions as its numbers, which is what a curated space
   holds (tables, instructions, example SQL). A general assistant is a separate product decision.
