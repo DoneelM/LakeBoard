@@ -15,7 +15,7 @@ import time
 
 from databricks.sdk.service.sql import StatementParameterListItem, StatementState
 
-from .data import tagged
+from .data import query_tags, tagged
 from .settings import USAGE_TABLES
 
 log = logging.getLogger("portal.usage")
@@ -56,7 +56,8 @@ def _insert(client, warehouse_id: str, table: str, rows: list[tuple], env: str |
     # Only the fixed column list and generated parameter markers build SQL text.
     sql = "INSERT INTO IDENTIFIER(:usage_table) (" + ", ".join(COLUMNS) + ") VALUES " + ", ".join(values)
     sql = tagged(sql, "usage", env)  # labelled in query history (decision 0023)
-    r = client.statement_execution.execute_statement(statement=sql, warehouse_id=warehouse_id, parameters=params, wait_timeout="50s")
+    r = client.statement_execution.execute_statement(statement=sql, warehouse_id=warehouse_id, parameters=params,
+                                                  wait_timeout="50s", query_tags=query_tags("usage", env))
     deadline = time.time() + 120
     while r.status.state in (StatementState.PENDING, StatementState.RUNNING) and time.time() < deadline:
         time.sleep(2)
