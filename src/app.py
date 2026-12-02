@@ -293,6 +293,11 @@ async def dataset(request: Request, slug: str, dataset_id: str, refresh: int = 0
     except data.QueryError as e:
         log.warning("%s/%s failed: %s", slug, dataset_id, e)
         return JSONResponse({"error": str(e)}, status_code=502)
+    if who != "app" and ds.params:  # the viewer's filters, cache hit or not (decision 0024); auth: app ignores the URL
+        try:
+            usage.record_data(ENV, user.email, d.slug, ds.id, {p.name: p.value for p in data.bind(d, ds, raw)})
+        except Exception as e:  # usage is best-effort and must never fail a data request
+            log.warning("could not record usage for %s/%s: %s", slug, dataset_id, str(e)[:300])
     etag = payload.pop("etag")  # payload is a copy of the cache entry, so this doesn't change the cache
     headers = {"Cache-Control": "private, no-store", "ETag": f'"{etag}"'}
     if not refresh and payload["cached"] and request.headers.get("if-none-match") == headers["ETag"]:

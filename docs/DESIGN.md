@@ -310,7 +310,8 @@ reports. The Power BI activity log shows how each report is consumed, which tell
 ## Open questions
 - Unity Catalog metric views for shared measures, so dashboards built by different teams use one definition.
 - Pre-built tables for slow sources, so a page loads in seconds instead of waiting on a scan or a federated query.
-- A usage table in Unity Catalog (`usage_table:`, off by default) for adoption reporting beyond the app log.
+- A usage table in Unity Catalog (`usage_table:`, off by default) for adoption reporting beyond the app log. It
+  records page events and, as `data` events, the filters people pick (decision 0024).
 
 
 ## Reliability additions (decision 0013)

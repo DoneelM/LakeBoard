@@ -222,11 +222,23 @@ Performance Insights can suggest changes such as using the existing report date 
 
 ## Usage
 
-Every page view writes one line to the app log:
+Every usage event writes one line to the app log:
 
 ```
-portal.usage {"event": "view", "env": "prod", "user": "someone@example.com", "ts": 1794300000, "dashboard": "city-trips"}
+portal.usage {"event": "view", "env": "prod", "user": "someone@example.com", "ts": 1794300000, "dashboard": "world-weather"}
+portal.usage {"event": "data", "env": "prod", "user": "someone@example.com", "ts": 1794300005, "dashboard": "world-weather", "detail": "daily city=sydney"}
 ```
+
+| Event | When | `detail` |
+|---|---|---|
+| `home` | The portal home page is opened | NULL |
+| `view` | A dashboard is opened | NULL |
+| `genie_ask`, `genie_feedback` | An Ask Genie question, or a thumbs up or down (never the question) | NULL |
+| `data` | A viewer loads a dataset that has parameters, from the cache or not | `<dataset> k=v k=v ...` |
+
+`data` events (decision 0024) record the values bound to the query after defaults, sorted by name, empty ones left
+out, cut at 500 characters, at most once per person, dashboard and detail per 30 minutes. `auth: app` datasets,
+datasets without parameters, warming, snapshot previews and failed or refused loads are not recorded.
 
 Read them with `databricks -p <your-profile> apps logs lakeboard`, or in the app's Logs tab. App logs are
 short-lived. For adoption reporting over months, also write the events to a Unity Catalog table. This is off by
@@ -235,12 +247,39 @@ default. To turn it on:
 1. Create the table (it needs to be done once, by someone who may create tables in that schema):
    ```sql
    CREATE TABLE main_prod.governance.lakeboard_usage (
-     event_time TIMESTAMP, event STRING, environment STRING, dashboard STRING, user_email STRING);
+     event_time TIMESTAMP, event STRING, environment STRING, dashboard STRING, user_email STRING,
+     detail STRING COMMENT 'For event = data: the dataset and the filters chosen');
    ```
 2. Name it under `usage_table:` in `src/environments.yml`, per environment.
 3. Run `scripts/grant_app_access.py` for that environment; it adds `SELECT, MODIFY` on the table for the app.
 
 Rows are written in batches every minute. A failed write is logged and dropped; it never affects a page.
+
+**A usage table created before `detail` existed** (decision 0024) needs the column added once, by someone who may
+alter the table:
+
+```sql
+ALTER TABLE main_prod.governance.lakeboard_usage
+  ADD COLUMNS (detail STRING COMMENT 'For event = data: the dataset and the filters chosen');
+```
+
+Until then the app keeps writing page events without `detail` and drops `data` events. It logs a warning with this
+statement the first time; restart the app after adding the column.
+
+Which cities people pick on World Weather over the last 4 weeks:
+
+```sql
+SELECT regexp_extract(detail, 'city=(.+?)(?: [a-z_]+=|$)', 1) AS city,
+       count(*)                   AS views,
+       count(DISTINCT user_email) AS people
+FROM main_prod.governance.lakeboard_usage
+WHERE event = 'data'
+  AND dashboard = 'world-weather'
+  AND detail LIKE 'daily %'
+  AND event_time >= current_timestamp() - INTERVAL 28 DAYS
+GROUP BY ALL
+ORDER BY views DESC
+```
 
 ## The freshness label
 
