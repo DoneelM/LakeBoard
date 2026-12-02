@@ -18,6 +18,7 @@ import time
 
 from databricks.sdk.service.sql import StatementParameterListItem, StatementState
 
+from .data import query_tags, tagged
 from .settings import USAGE_TABLES
 
 log = logging.getLogger("portal.usage")
@@ -101,27 +102,27 @@ def _missing_detail(message: str) -> bool:
     return "`detail`" in message.lower()
 
 
-def _insert(client, warehouse_id: str, table: str, rows: list[tuple]) -> None:
+def _insert(client, warehouse_id: str, table: str, rows: list[tuple], env: str | None = None) -> None:
     """Writes rows of COLUMNS. A table without the `detail` column (created before decision 0024) still gets the page
     events: the first failure is logged with the ALTER TABLE to run, and until the app restarts `data` events are
     dropped and the other rows are written without `detail`."""
     if not TABLE_NAME_RE.fullmatch(table):
         raise ValueError("Usage table must be a catalog.schema.table name")
     if table in _no_detail:
-        _write(client, warehouse_id, table, [row[:-1] for row in rows if row[1] != "data"], COLUMNS[:-1])
+        _write(client, warehouse_id, table, [row[:-1] for row in rows if row[1] != "data"], COLUMNS[:-1], env)
         return
     try:
-        _write(client, warehouse_id, table, rows, COLUMNS)
+        _write(client, warehouse_id, table, rows, COLUMNS, env)
     except Exception as e:
         if not _missing_detail(str(e)):
             raise
         _no_detail.add(table)
         log.warning("usage table %s has no detail column, so data events are dropped until it is added and the app "
                     "restarts. Run once: %s", table, ADD_DETAIL.format(table=table))
-        _insert(client, warehouse_id, table, rows)
+        _insert(client, warehouse_id, table, rows, env)
 
 
-def _write(client, warehouse_id: str, table: str, rows: list[tuple], columns: tuple[str, ...]) -> None:
+def _write(client, warehouse_id: str, table: str, rows: list[tuple], columns: tuple[str, ...], env: str | None = None) -> None:
     if not rows:
         return
     params = [StatementParameterListItem(name="usage_table", type="STRING", value=table)]
@@ -132,7 +133,9 @@ def _write(client, warehouse_id: str, table: str, rows: list[tuple], columns: tu
             params.append(StatementParameterListItem(name=f"{col}{i}", type="TIMESTAMP" if col == "event_time" else "STRING", value=value))
     # Only the fixed column list and generated parameter markers build SQL text.
     sql = "INSERT INTO IDENTIFIER(:usage_table) (" + ", ".join(columns) + ") VALUES " + ", ".join(values)
-    r = client.statement_execution.execute_statement(statement=sql, warehouse_id=warehouse_id, parameters=params, wait_timeout="50s")
+    sql = tagged(sql, "usage", env)  # labelled in query history (decision 0023)
+    r = client.statement_execution.execute_statement(statement=sql, warehouse_id=warehouse_id, parameters=params,
+                                                  wait_timeout="50s", query_tags=query_tags("usage", env))
     deadline = time.time() + 120
     while r.status.state in (StatementState.PENDING, StatementState.RUNNING) and time.time() < deadline:
         time.sleep(2)
@@ -152,6 +155,6 @@ async def flush_loop(app_client_factory, warehouse_id: str, env: str) -> None:
         if not batch:
             continue
         try:
-            await asyncio.to_thread(_insert, app_client_factory(), warehouse_id, table, batch)
+            await asyncio.to_thread(_insert, app_client_factory(), warehouse_id, table, batch, env)
         except Exception as e:  # usage is best-effort
             log.warning("could not write %d usage rows to %s: %s", len(batch), table, str(e)[:300])

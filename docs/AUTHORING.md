@@ -59,8 +59,8 @@ datasets:
     background: false             # optional, with auth: app; load on demand once the result has expired, not kept refreshed
     groups: []                    # optional; restrict just this dataset to some workspace groups
     source: "Rebuilt by the nightly trips job at 02:00 UTC"   # optional; see below
-genie:                            # optional; adds the "Ask Genie" bar. See "Ask Genie" below
-  space_id: {prod: "0123456789abcdef0123456789abcdef"}   # per environment; no id there = no bar there
+genie:                            # optional; adds the "Ask Genie" button. See "Ask Genie" below
+  space_id: {prod: "0123456789abcdef0123456789abcdef"}   # per environment; no id there = no button there
   sample_questions: ["Which pickup ZIP codes had the highest average fare?"]   # up to 5
   about: One or two sentences telling Genie what this dashboard shows.
 ```
@@ -84,6 +84,10 @@ source tables last changed is found automatically; don't put times that change i
 - Use `:name` for filter values and declare each one under `params`. Never build SQL from text in the page.
 - Aggregate in SQL to the grain the page needs. Aim for under 100,000 rows; the hard limit is 500,000.
 - Queries run as the person viewing the page, so they only return what that person may see in Unity Catalog.
+- When LakeBoard runs a file it puts a comment line in front of it, `/* lakeboard:<slug>/<dataset> <env> */`, so
+  Databricks Query History shows which dataset a run came from. The file itself is unchanged and there is nothing
+  to add. A leading `--` comment saying what the query returns helps the query review match runs from before the tag
+  ([OPERATIONS.md](OPERATIONS.md#profile-a-slow-dataset), decision 0023).
 
 ## 4. The page (`index.html`)
 
@@ -158,13 +162,14 @@ dash.onData(() => {
 
 ### Ask Genie (optional)
 
-A dashboard can have an "Ask Genie about this dashboard…" bar at the bottom of the page. People type a question;
-a Genie space answers it with their own data access, and the panel shows the answer, a small table and the SQL.
+A dashboard can have an "Ask Genie" button (with a genie lamp) at the bottom right of the page. It opens a panel down
+the right-hand side, and the dashboard narrows to make room rather than being covered. People type a question; a Genie
+space answers it with their own data access, and the panel shows the answer, a small table and the SQL.
 
 1. **Find or build a Genie space** over the same views the dashboard reads. Whoever runs the portal usually owns them.
    The space id is the 32-character code in the space's URL.
 2. **Add the `genie:` block** to `dashboard.yml`. Put the id under each environment that has a space, in quotes.
-   An environment without an id shows no bar.
+   An environment without an id shows no button.
 3. **Write `about`** in one or two sentences: what the dashboard covers, and anything Genie would otherwise get
    wrong (which currency, which definition of a trip). It is sent to Genie with the first question.
 4. **Add 3 to 5 `sample_questions`** that the space can answer. They appear as buttons when the panel is empty.
@@ -175,6 +180,10 @@ a Genie space answers it with their own data access, and the panel shows the ans
    The function runs each time someone opens the panel or sends a question. Return a flat object of short
    label → text pairs (at most 20; labels under 40 characters, values under 200). Leave out empty filters.
    Declared SQL `params` are added for you.
+
+The shell fires a window `resize` event when the panel opens or closes, so `dash.onData` handlers run again and
+redraw at the new width (as when the navigation is hidden). A page that sizes something once on load and never
+again keeps its old width until the next redraw.
 
 Rules: `genie:` is refused on a dashboard with an `auth: app` dataset, because Genie answers as the viewer, who
 may not be able to read that data. The space must cover the dashboard's own views, or its numbers won't match.

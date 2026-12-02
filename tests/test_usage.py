@@ -114,8 +114,11 @@ def test_insert_binds_detail_and_puts_no_value_in_the_sql(clock):
                   [("2026-12-02 01:00:00", "data", "prod", "city-trips", "a@example.com", evil),
                    ("2026-12-02 01:00:05", "view", "prod", "city-trips", "a@example.com", None)])
     statement = calls[0]["statement"]
-    assert statement.startswith("INSERT INTO IDENTIFIER(:usage_table) "
-                                "(event_time, event, environment, dashboard, user_email, detail) VALUES")
+    tag, _, insert = statement.partition("
+")  # the query tag is the first line (decision 0023)
+    assert tag.startswith("/* lakeboard:usage ")
+    assert insert.startswith("INSERT INTO IDENTIFIER(:usage_table) "
+                             "(event_time, event, environment, dashboard, user_email, detail) VALUES")
     assert ":detail0" in statement and ":detail1" in statement
     assert "DROP" not in statement and "borough" not in statement
     params = {p.name: p for p in calls[0]["parameters"]}

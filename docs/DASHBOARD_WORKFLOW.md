@@ -31,7 +31,7 @@ as a candidate to inspect and validate, not a guarantee of correct totals or joi
 metrics when available so the dashboard and Genie agree.
 
 Databricks Genie One MCP is the authoring-time connection for cross-data discovery, business questions and SQL
-generation. It is separate from the per-dashboard Genie agent behind the optional Ask Genie bar; configuring
+generation. It is separate from the per-dashboard Genie agent behind the optional Ask Genie panel; configuring
 that runtime integration is described in [AUTHORING.md](AUTHORING.md#ask-genie-optional).
 
 Keep a short record of the source names, definitions and checks in the dashboard README. Do not put tokens,
