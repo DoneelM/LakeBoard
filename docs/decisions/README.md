@@ -69,3 +69,4 @@ this repository.
 | [0021](0021-kit-motion-and-city-trips-flagship.md) | Dashboards that lead with a finding: kit upgrade, City Trips flagship, TPC-H samples removed | Accepted |
 | [0022](0022-ask-genie-side-panel.md) | Ask Genie: a button at the bottom right and a side panel that doesn't cover the dashboard | In progress |
 | [0023](0023-query-review.md) | Query review: tag every statement and report dataset performance from query history | In progress |
+| [0024](0024-usage-records-dataset-filters.md) | Usage records the filters people pick (`data` events) | In progress |
