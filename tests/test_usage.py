@@ -114,8 +114,7 @@ def test_insert_binds_detail_and_puts_no_value_in_the_sql(clock):
                   [("2026-12-02 01:00:00", "data", "prod", "city-trips", "a@example.com", evil),
                    ("2026-12-02 01:00:05", "view", "prod", "city-trips", "a@example.com", None)])
     statement = calls[0]["statement"]
-    tag, _, insert = statement.partition("
-")  # the query tag is the first line (decision 0023)
+    tag, _, insert = statement.partition(chr(10))  # the query tag is the first line (decision 0023)
     assert tag.startswith("/* lakeboard:usage ")
     assert insert.startswith("INSERT INTO IDENTIFIER(:usage_table) "
                              "(event_time, event, environment, dashboard, user_email, detail) VALUES")
