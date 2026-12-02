@@ -65,6 +65,16 @@ insights themselves. The metrics behind them are in `system.query.history` and t
 - The rules point a person at the right Query Profile, which is where the real insights are.
 
 ## Limitations
+(Updated 2026-12-02 for the change below.)
+- **Statement text is masked by default.** Since 26 Aug 2026 `statement_text` shows `<REDACTED>` to anyone who is
+  not an account admin or a member of the `databricks_pii_access` account group, so the comment tag and text matching
+  only work for those people. Query tags are not masked: once a LakeBoard version that sends them is deployed, its
+  runs are attributed for any reader with `SELECT` on `system.query.history`. Runs from before that deploy carry no
+  query tags and still need unmasked text. The report warns when most records are masked and few are tagged, and
+  exits 2 when nothing could be attributed.
+- **Text matches carry no environment.** Tagged runs count only for the environment in their tag; untagged runs
+  matched by SQL text count for whichever `--env` the report is for, so on a shared warehouse they can include
+  another environment's runs of the same SQL.
 - **The insights themselves are UI-only.** The report approximates them from metrics; open the example statement
   IDs in Query History, then Query Profile, to see what Databricks actually suggests.
 - **System table access is needed:** `SELECT` on `system.query.history` and `CAN USE` on the warehouse. Without it,
@@ -86,7 +96,8 @@ insights themselves. The metrics behind them are in `system.query.history` and t
 ## Alternatives considered
 - **Statement Execution API query tags** (`query_tags` on `execute_statement`, the `query_tags` column of
   `system.query.history`). Cleaner than a comment, but needs a newer `databricks-sdk` than some installs have.
-  Worth adding next to the comment later; the script would then read `query_tags` first.
+  Worth adding next to the comment later; the script would then read `query_tags` first. (Adopted next to the
+  comment later the same day; see the change below.)
 - **Statement IDs from the app log only.** Exact, but the log only reaches back to the last restart.
 - **The Query History API instead of the system table.** No hour's delay, but paged and harder to aggregate over
   weeks. Kept as the fallback when the system table can't be read.
@@ -114,3 +125,39 @@ Thresholds are the `Thresholds` defaults in `scripts/query_review.py`; the tag i
 - [Query history](https://docs.databricks.com/aws/en/sql/user/queries/query-history) ·
   [Query performance insights](https://docs.databricks.com/aws/en/sql/user/queries/performance-insights) ·
   [Query history system table](https://docs.databricks.com/aws/en/admin/system-tables/query-history)
+
+## Change, 2026-12-02: query tags, the tag's environment, and datasets with no runs
+An automated review of the pull request found three problems, all fixed here.
+- **Masked statement text (P1).** Since 26 Aug 2026 `system.query.history.statement_text` (and the Query History
+  API's query text) is `<REDACTED>` unless the reader is an account admin or in the `databricks_pii_access` account
+  group ([statement text masking](https://learn.microsoft.com/azure/databricks/admin/system-tables/query-history#statement-text-masking)).
+  The report attributed runs only by text, so for anyone else it was silently empty. Fix:
+  - Every statement also carries Statement Execution API **query tags**: `lakeboard_kind` (`dataset`, `access`,
+    `check`, `compare`, `usage`, `grants`), `lakeboard_env`, and `lakeboard_dataset` (`<slug>/<dataset>`) for dataset
+    runs, shared-data access checks, `check.py` and `compare_snapshot.py`. `query_tags()` in `src/portal/data.py`
+    builds them from the same label as the comment; `run_sql` (datasets and access checks), the usage insert,
+    `check.py`, `compare_snapshot.py` and `grant_app_access.py --apply` send them. Values keep only letters, digits
+    and `_ . / -`, at most 128 characters; keys avoid the characters query tags forbid. The comment stays, for
+    people reading Query History. In `system.query.history` the tags are the `query_tags` column, a
+    `map<string,string>`, for example `query_tags['lakeboard_dataset']`.
+  - `query_tags` arrived in `databricks-sdk` 0.86.0 (0.85.0's `execute_statement` has no `query_tags`, 0.86.0's has
+    it, matching the "Minimum version 0.86.0" in the query tags documentation). The existing `>=0.115` already
+    covers it, so `src/requirements.txt` only gains a comment.
+  - `scripts/query_review.py` reads `query_tags['lakeboard_kind' | 'lakeboard_env' | 'lakeboard_dataset']` for every
+    record and attributes by them first, then by the comment, then by text. Records with a `lakeboard_kind` tag are
+    candidates even when their text is masked. The attribution table shows how many records were masked and how many
+    carried tags. When most records are masked and fewer than a quarter are tagged, the report and stderr carry a
+    warning that names what is missing (an account admin, or membership of `databricks_pii_access`, which an account
+    admin creates, or deploying the tagged version). When nothing could be attributed and text was masked, the
+    script exits 2.
+- **The tag's environment was ignored (P2).** With environments sharing a warehouse, a `--env prod` report counted dev
+  and test runs. Now only runs whose tag names `--env` (the `lakeboard_env` tag, or the comment's second field)
+  count; runs tagged for another environment are counted apart in the attribution table, by environment. Untagged
+  runs matched by text are unchanged, and the report says they carry no environment.
+- **Datasets with no runs were missing (P2).** The per-dataset tables now start from every dataset of every
+  dashboard enabled for `--env` whose manifest loads (`datasets_for`, leaving out `todo` datasets), showing 0 runs
+  and blank figures, and a short "Not run in the window" section lists them. They are left out of the top-5
+  headlines.
+- Tests: `tests/test_query_review.py` covers the tags (`run_sql`, kinds, sanitising, key rules), attribution by tags
+  over comment and text, masked text with and without tags, the warning and exit code, the environment split, and
+  datasets with no runs; `tests/test_dashboards.py` checks the usage insert's tags. No network.
