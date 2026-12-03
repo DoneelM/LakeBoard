@@ -134,7 +134,10 @@
 .kit-tile { position: relative; overflow: hidden; border: 1px solid var(--color-border-line); border-top: 3px solid var(--brand); padding: 12px 14px; display: flex; flex-direction: column; gap: 2px;
   background: linear-gradient(180deg, color-mix(in srgb, var(--brand) 7%, var(--color-panel)), var(--color-panel) 70%); transition: border-color .2s, transform .2s; }
 .kit-tile:hover { border-color: color-mix(in srgb, var(--brand) 45%, var(--color-border-line)); border-top-color: var(--accent); }
-.kit-tile strong { font-size: clamp(22px, 2.2vw, 28px); font-weight: 800; letter-spacing: -.02em; font-variant-numeric: tabular-nums; line-height: 1.15; }
+/* The number scales with the tile's own width (container query units), not the window's, so six tiles on a laptop
+   screen don't cut off a long value such as $31,575,629. */
+.kit-tile { container-type: inline-size; }
+.kit-tile strong { font-size: clamp(18px, 13cqi, 28px); font-weight: 800; letter-spacing: -.02em; font-variant-numeric: tabular-nums; line-height: 1.15; }
 .kit-tile-label { font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--color-fg-muted); }
 .kit-tile-note { font-size: 12px; color: var(--color-fg-muted); }
 .kit-tile.kit-has-spark { padding-bottom: 40px; }
