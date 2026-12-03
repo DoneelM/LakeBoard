@@ -19,7 +19,7 @@ customer or margin.
 
 Databricks Genie One MCP supports data discovery, business questions and SQL generation across the data you
 can access. Your data team can use the [Databricks connection guide](https://docs.databricks.com/aws/en/agents/mcp-tools/genie-mcp)
-to configure it. This authoring connection is separate from the optional Ask Genie bar inside a hosted dashboard,
+to configure it. This authoring connection is separate from the optional Ask Genie panel inside a hosted dashboard,
 which uses a curated Genie agent configured by the data team.
 
 ## Keep the SQL, not the question

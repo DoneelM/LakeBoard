@@ -143,13 +143,18 @@ def test_usage_rows_are_batched_with_bound_values(monkeypatch):
 
     monkeypatch.setattr(usage, "USAGE_TABLES", {"prod": "main.governance.lakeboard_usage"})
     usage._insert(Client, "wh", "main.governance.lakeboard_usage",
-                  [("2026-11-10 01:00:00", "view", "prod", "city-trips", "someone@example.com"), ("2026-11-10 01:00:05", "home", "prod", None, "o'neill@example.com")])
+                  [("2026-11-10 01:00:00", "view", "prod", "city-trips", "someone@example.com", None),
+                   ("2026-11-10 01:00:05", "home", "prod", None, "o'neill@example.com", None)],
+                  env="prod")
     call = Client.statement_execution.calls[0]
-    assert call["statement"].startswith("INSERT INTO IDENTIFIER(:usage_table)")
+    tag, statement = call["statement"].split("\n", 1)
+    assert tag == "/* lakeboard:usage prod */"  # labelled in query history (decision 0023)
+    assert {t.key: t.value for t in call["query_tags"]} == {"lakeboard_kind": "usage", "lakeboard_env": "prod"}
+    assert statement.startswith("INSERT INTO IDENTIFIER(:usage_table)")
     assert call["statement"].count("(:event_time") == 2
     assert "main.governance.lakeboard_usage" not in call["statement"] and "o'neill" not in call["statement"]
     params = {p.name: p for p in call["parameters"]}
-    assert len(params) == 11
+    assert len(params) == 13  # the table name, then 6 columns x 2 rows
     assert (params["usage_table"].type, params["usage_table"].value) == ("STRING", "main.governance.lakeboard_usage")
     assert params["user_email1"].value == "o'neill@example.com" and params["dashboard1"].value is None
     with pytest.raises(ValueError):
