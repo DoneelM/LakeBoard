@@ -6,7 +6,7 @@ Access is decided in four places, from widest to narrowest.
 
 | Level | Where it is set | Effect |
 |---|---|---|
-| The portal | `CAN USE` on the Databricks App: the `viewers_group` variable in `databricks.yml` (default `lakeboard-users`, a placeholder), plus any groups added per target | Who can open the portal at all |
+| The portal | `CAN USE` on the Databricks App: the `viewers_group` variable in `databricks.yml` (default `lakedash-users`, a placeholder), plus any groups added per target | Who can open the portal at all |
 | A dashboard | `groups:` in its `dashboard.yml` | It only appears in the left navigation, and only opens, for those groups |
 | Part of a dashboard | `groups:` on one dataset in `dashboard.yml` | The server refuses that dataset to everyone else. The page checks `dash.allowed('id')` to hide the section |
 | The data itself | Unity Catalog grants, row filters and column masks | Queries run as the viewer, so this always applies, whatever the page does |
@@ -82,22 +82,22 @@ The app bills while it runs. The GitHub Actions deploy stops test after every de
 and prod running; the Azure DevOps pipeline stops dev and test.
 
 ```bash
-databricks -p <your-profile> apps start lakeboard-dev
+databricks -p <your-profile> apps start lakedash-dev
 ```
 
 ```bash
-databricks -p <your-profile> apps stop lakeboard-dev
+databricks -p <your-profile> apps stop lakedash-dev
 ```
 
 Prod keeps running. To save cost out of hours, stop it in the evening with a scheduled Databricks job (a notebook
-or script task running `databricks apps stop lakeboard`, or the SDK's `w.apps.stop("lakeboard")`). Nothing has
+or script task running `databricks apps stop lakedash`, or the SDK's `w.apps.stop("lakedash")`). Nothing has
 to start it again: the first person to open the portal does. Stopping empties the cache (see
 [How data refreshes](#how-data-refreshes)). See decision 0005 for the reasoning.
 
 ### First CI deploy to an app that already exists
 
 App names are unique in a workspace, and each identity that deploys keeps its own bundle state under its own
-`root_path`. So when `lakeboard-dev`, `lakeboard-test` or `lakeboard` was created by hand or deployed by a person, the
+`root_path`. So when `lakedash-dev`, `lakedash-test` or `lakedash` was created by hand or deployed by a person, the
 CI service principal's first `bundle deploy` fails with "An app with the same name already exists".
 
 The pipelines handle this (`scripts/deploy_bundle.sh`, decision 0020): on that exact error they bind the existing app
@@ -117,7 +117,7 @@ To bind by hand instead (as the CI service principal, with `databricks.local.yml
 place so the target points at the same workspace):
 
 ```bash
-databricks bundle deployment bind portal lakeboard-dev --target dev --auto-approve
+databricks bundle deployment bind portal lakedash-dev --target dev --auto-approve
 ```
 
 ## How data refreshes
@@ -159,7 +159,7 @@ Notes:
   `startup` warms only once, at start-up. See [Shared-result access and startup policy](#shared-result-access-and-startup-policy).
 - Each `warm:` entry is one filter combination. Any other combination runs on first use.
 - Use `cache: shared` only where every viewer may see the same rows. The result one person's query produced is shown to the next.
-  Before a shared result is returned, LakeBoard still checks that this viewer may run the query
+  Before a shared result is returned, LakeDash still checks that this viewer may run the query
   ([below](#shared-result-access-and-startup-policy)); that protects the sources, not differences in rows.
 - A scheduled warm re-runs the query even if the cached result is still fresh. It replaces the result and restarts the clock.
 
@@ -168,7 +168,7 @@ Notes:
 - **Refresh data** checks the sources of datasets the page has already loaded. It reads each distinct source once
   from fresh Unity Catalog metadata and reruns a dataset's query if any source changed since the query began.
   It reuses valid results for unchanged direct managed Delta tables and fixed sample data, subject to the existing access checks.
-- If LakeBoard cannot verify every input, it reruns the query. This includes views, external and federated tables,
+- If LakeDash cannot verify every input, it reruns the query. This includes views, external and federated tables,
   unavailable metadata, time-dependent SQL and datasets configured with `refresh: always`. A missing or expired
   result also needs a query. For a join, a change on either side reruns the complete dataset query.
 - **Refresh all** bypasses the result cache for every loaded dataset. A dataset the page hasn't asked for yet still loads on demand.
@@ -209,15 +209,15 @@ The cache only decides how often the portal asks again. It cannot make data newe
 
 ### Profile a slow dataset
 
-Every statement LakeBoard runs starts with a tag line, `/* lakeboard:<slug>/<dataset> <env> */`. Shared-data access
-checks are `lakeboard:access:<slug>/<dataset>`, page-view inserts `lakeboard:usage`, `check.py` runs
-`lakeboard:check:<slug>/<dataset>`, `compare_snapshot.py` runs `lakeboard:compare:<slug>/<dataset>` and
-`grant_app_access.py --apply` runs `lakeboard:grants`. Search Query History for `lakeboard:<slug>/<dataset>` to find a
+Every statement LakeDash runs starts with a tag line, `/* lakedash:<slug>/<dataset> <env> */`. Shared-data access
+checks are `lakedash:access:<slug>/<dataset>`, page-view inserts `lakedash:usage`, `check.py` runs
+`lakedash:check:<slug>/<dataset>`, `compare_snapshot.py` runs `lakedash:compare:<slug>/<dataset>` and
+`grant_app_access.py --apply` runs `lakedash:grants`. Search Query History for `lakedash:<slug>/<dataset>` to find a
 dataset's runs, whoever ran them (decision 0023).
 
-The same label also goes with every statement as query tags: `lakeboard_kind` (`dataset`, `access`, `check`,
-`compare`, `usage`, `grants`), `lakeboard_env`, and `lakeboard_dataset` (`<slug>/<dataset>`). They are in the
-`query_tags` column of `system.query.history`, for example `WHERE query_tags['lakeboard_dataset'] = 'city-trips/daily'`.
+The same label also goes with every statement as query tags: `lakedash_kind` (`dataset`, `access`, `check`,
+`compare`, `usage`, `grants`), `lakedash_env`, and `lakedash_dataset` (`<slug>/<dataset>`). They are in the
+`query_tags` column of `system.query.history`, for example `WHERE query_tags['lakedash_dataset'] = 'city-trips/daily'`.
 Statement text (and so the comment) shows `<REDACTED>` unless you are an account admin or in the
 `databricks_pii_access` account group; the tags are not masked.
 
@@ -274,13 +274,13 @@ portal.usage {"event": "data", "env": "prod", "user": "someone@example.com", "ts
 out, cut at 500 characters, at most once per person, dashboard and detail per 30 minutes. `auth: app` datasets,
 datasets without parameters, warming, snapshot previews and failed or refused loads are not recorded.
 
-Read them with `databricks -p <your-profile> apps logs lakeboard`, or in the app's Logs tab. App logs are
+Read them with `databricks -p <your-profile> apps logs lakedash`, or in the app's Logs tab. App logs are
 short-lived. For adoption reporting over months, also write the events to a Unity Catalog table. This is off by
 default. To turn it on:
 
 1. Create the table (it needs to be done once, by someone who may create tables in that schema):
    ```sql
-   CREATE TABLE main_prod.governance.lakeboard_usage (
+   CREATE TABLE main_prod.governance.lakedash_usage (
      event_time TIMESTAMP, event STRING, environment STRING, dashboard STRING, user_email STRING,
      detail STRING COMMENT 'For event = data: the dataset and the filters chosen');
    ```
@@ -293,7 +293,7 @@ Rows are written in batches every minute. A failed write is logged and dropped; 
 alter the table:
 
 ```sql
-ALTER TABLE main_prod.governance.lakeboard_usage
+ALTER TABLE main_prod.governance.lakedash_usage
   ADD COLUMNS (detail STRING COMMENT 'For event = data: the dataset and the filters chosen');
 ```
 
@@ -306,7 +306,7 @@ Which cities people pick on World Weather over the last 4 weeks:
 SELECT regexp_extract(detail, 'city=(.+?)(?: [a-z_]+=|$)', 1) AS city,
        count(*)                   AS views,
        count(DISTINCT user_email) AS people
-FROM main_prod.governance.lakeboard_usage
+FROM main_prod.governance.lakedash_usage
 WHERE event = 'data'
   AND dashboard = 'world-weather'
   AND detail LIKE 'daily %'

@@ -23,12 +23,12 @@ TARGETS = {
 # --- the tag --------------------------------------------------------------------------------------------------------
 
 def test_tag_is_one_comment_line_and_cannot_close_early():
-    assert data.query_tag("city-trips/daily", "prod") == "/* lakeboard:city-trips/daily prod */"
-    assert data.query_tag("x*/ DROP TABLE t; /*", "prod") == "/* lakeboard:x/DROPTABLEt/ prod */"  # no `*`, no space
-    assert data.query_tag("", "dev") == "/* lakeboard:other dev */"
-    assert data.query_tag("a/b", "*/") == "/* lakeboard:a/b / */"
+    assert data.query_tag("city-trips/daily", "prod") == "/* lakedash:city-trips/daily prod */"
+    assert data.query_tag("x*/ DROP TABLE t; /*", "prod") == "/* lakedash:x/DROPTABLEt/ prod */"  # no `*`, no space
+    assert data.query_tag("", "dev") == "/* lakedash:other dev */"
+    assert data.query_tag("a/b", "*/") == "/* lakedash:a/b / */"
     sql = "SELECT :a AS v"
-    assert data.tagged(sql, "city-trips/daily", "test").split("\n", 1) == ["/* lakeboard:city-trips/daily test */", sql]
+    assert data.tagged(sql, "city-trips/daily", "test").split("\n", 1) == ["/* lakedash:city-trips/daily test */", sql]
 
 
 def test_run_sql_sends_the_tagged_statement_with_parameters_unchanged(monkeypatch):
@@ -45,12 +45,12 @@ def test_run_sql_sends_the_tagged_statement_with_parameters_unchanged(monkeypatc
     monkeypatch.setattr(data, "_tag_env", "prod")
     params = [StatementParameterListItem(name="date_from", type="DATE", value="2016-01-01")]
     assert data.run_sql(client, "SELECT :date_from AS v", params, dataset="city-trips/daily")["rows"] == [["2016-01-01"]]
-    assert sent["statement"] == "/* lakeboard:city-trips/daily prod */\nSELECT :date_from AS v"
+    assert sent["statement"] == "/* lakedash:city-trips/daily prod */\nSELECT :date_from AS v"
     assert sent["parameters"] == params
-    assert sent_tags(sent) == {"lakeboard_kind": "dataset", "lakeboard_env": "prod", "lakeboard_dataset": "city-trips/daily"}
-    data.run_sql(client, "SELECT * FROM (\nSELECT 1\n) AS lakeboard_access LIMIT 0", [], tag="access:city-trips/daily")
-    assert sent["statement"].startswith("/* lakeboard:access:city-trips/daily prod */\nSELECT * FROM (")
-    assert sent_tags(sent) == {"lakeboard_kind": "access", "lakeboard_env": "prod", "lakeboard_dataset": "city-trips/daily"}
+    assert sent_tags(sent) == {"lakedash_kind": "dataset", "lakedash_env": "prod", "lakedash_dataset": "city-trips/daily"}
+    data.run_sql(client, "SELECT * FROM (\nSELECT 1\n) AS lakedash_access LIMIT 0", [], tag="access:city-trips/daily")
+    assert sent["statement"].startswith("/* lakedash:access:city-trips/daily prod */\nSELECT * FROM (")
+    assert sent_tags(sent) == {"lakedash_kind": "access", "lakedash_env": "prod", "lakedash_dataset": "city-trips/daily"}
 
 
 def sent_tags(sent: dict) -> dict:
@@ -63,12 +63,12 @@ def tags_for(label, env="prod"):
 
 def test_query_tags_carry_kind_env_and_dataset():
     assert tags_for("check:city-trips/daily", "dev") == \
-        {"lakeboard_kind": "check", "lakeboard_env": "dev", "lakeboard_dataset": "city-trips/daily"}
-    assert tags_for("compare:city-trips/daily", "dev")["lakeboard_kind"] == "compare"
-    assert tags_for("grants", "test") == {"lakeboard_kind": "grants", "lakeboard_env": "test"}
-    assert tags_for("", "prod") == {"lakeboard_kind": "other", "lakeboard_env": "prod"}
+        {"lakedash_kind": "check", "lakedash_env": "dev", "lakedash_dataset": "city-trips/daily"}
+    assert tags_for("compare:city-trips/daily", "dev")["lakedash_kind"] == "compare"
+    assert tags_for("grants", "test") == {"lakedash_kind": "grants", "lakedash_env": "test"}
+    assert tags_for("", "prod") == {"lakedash_kind": "other", "lakedash_env": "prod"}
     odd = tags_for("x*/ DROP: " + "a" * 200, "pr od")
-    assert odd["lakeboard_env"] == "prod"
+    assert odd["lakedash_env"] == "prod"
     assert all(len(v) <= 128 and not set(v) & set(":*, ") for v in odd.values())  # the 128-character tag limit
     for t in data.query_tags("city-trips/daily", "prod"):  # keys must avoid , : - / = . (query tag rules)
         assert not set(t.key) & set(",:-/=.")
@@ -85,20 +85,30 @@ def test_every_dataset_still_attributes_when_tagged():
             assert attribute(ds.sql, targets).label == label  # untagged history (before decision 0023)
 
 
+def test_history_from_before_the_rename_still_attributes():
+    """Statements run as LakeBoard carry the old comment and tag names; they count the same (decision 0025)."""
+    assert attribute("/* lakeboard:city-trips/daily prod */\nSELECT 1", TARGETS) == Match("city-trips/daily", "tag", env="prod")
+    old_tags = {"lakeboard_kind": "dataset", "lakeboard_env": "prod", "lakeboard_dataset": "city-trips/daily"}
+    assert attribute(REDACTED, TARGETS, old_tags) == Match("city-trips/daily", "query_tags", env="prod")
+    access = "SELECT * FROM (\nSELECT 1\n) AS lakeboard_access LIMIT 0"
+    assert attribute(access, TARGETS).kind == attribute(access.replace("lakeboard_", "lakedash_"), TARGETS).kind
+    assert "lakeboard_kind" in qr.WHERE and "lakedash_kind" in qr.WHERE
+
+
 # --- attribution ----------------------------------------------------------------------------------------------------
 
 def test_tagged_statements():
-    assert attribute("/* lakeboard:city-trips/daily prod */\nSELECT 1", TARGETS) == \
+    assert attribute("/* lakedash:city-trips/daily prod */\nSELECT 1", TARGETS) == \
         Match("city-trips/daily", "tag", env="prod")  # the comment's second field is the environment
-    assert attribute("/* lakeboard:check:city-trips/daily dev */\nSELECT * FROM (x) LIMIT 0", TARGETS) == \
+    assert attribute("/* lakedash:check:city-trips/daily dev */\nSELECT * FROM (x) LIMIT 0", TARGETS) == \
         Match("city-trips/daily", "tag", "check", "dev")
-    assert attribute("/* lakeboard:compare:city-trips/daily dev */\nSELECT 1", TARGETS).kind == "check"
-    assert attribute("/* lakeboard:access:city-trips/daily prod */\nSELECT 1", TARGETS) == \
+    assert attribute("/* lakedash:compare:city-trips/daily dev */\nSELECT 1", TARGETS).kind == "check"
+    assert attribute("/* lakedash:access:city-trips/daily prod */\nSELECT 1", TARGETS) == \
         Match("city-trips/daily", "tag", "probe", "prod")
-    assert attribute("/* lakeboard:usage prod */\nINSERT INTO x VALUES (1)", TARGETS) == \
+    assert attribute("/* lakedash:usage prod */\nINSERT INTO x VALUES (1)", TARGETS) == \
         Match("usage", "tag", "other", "prod")
-    assert attribute("/* lakeboard:grants prod */\nGRANT SELECT ON TABLE a.b.c TO `x`", TARGETS).kind == "other"
-    assert attribute("/* lakeboard:no-such-board/x prod */\nSELECT 1", TARGETS).kind == "other"  # e.g. a manual test
+    assert attribute("/* lakedash:grants prod */\nGRANT SELECT ON TABLE a.b.c TO `x`", TARGETS).kind == "other"
+    assert attribute("/* lakedash:no-such-board/x prod */\nSELECT 1", TARGETS).kind == "other"  # e.g. a manual test
     assert attribute("/* portal:city-trips/daily prod */\nSELECT 1", TARGETS).label is None  # another project's tag
 
 
@@ -118,12 +128,12 @@ def test_older_version_matches_the_most_similar_dataset():
 
 def test_check_runs_access_checks_usage_and_other_tools():
     assert attribute(f"SELECT * FROM ({DAILY}) LIMIT 0", TARGETS) == Match("city-trips/daily", "check", "check")
-    access = f"SELECT * FROM (\n{DAILY}\n) AS lakeboard_access LIMIT 0"
+    access = f"SELECT * FROM (\n{DAILY}\n) AS lakedash_access LIMIT 0"
     assert attribute(access, TARGETS) == Match("city-trips/daily", "access", "probe")
     assert attribute(access.replace("\n", "\r\n"), TARGETS) == Match("city-trips/daily", "access", "probe")
     assert attribute("INSERT INTO IDENTIFIER(:usage_table) (a) VALUES (:a0)", TARGETS).label == "usage"
     for other in ("SELECT 1", "SELECT run_id FROM ops.jobs.runs WHERE status = 'x'", "",
-                  f"SELECT sum(trips) FROM ({DAILY})"):  # someone wrapping a dataset by hand is not LakeBoard
+                  f"SELECT sum(trips) FROM ({DAILY})"):  # someone wrapping a dataset by hand is not LakeDash
         assert attribute(other, TARGETS).label is None
 
 
@@ -191,7 +201,7 @@ def test_cache_hits_and_failures_are_not_measured():
 
 
 def test_report_counts_people_and_never_names_them():
-    access = f"SELECT * FROM (\n{DAILY}\n) AS lakeboard_access LIMIT 0"
+    access = f"SELECT * FROM (\n{DAILY}\n) AS lakedash_access LIMIT 0"
     texts = {"h1": DAILY, "h2": "SELECT run_id FROM other_tool", "h3": f"SELECT * FROM ({DAILY}) LIMIT 0", "h4": access}
     runs = [("h1", run(1, viewer="hash-a"), "2026-11-20T01:00:00"), ("h1", run(2, viewer="hash-b"), "2026-11-21T01:00:00"),
             ("h1", run(3, viewer="hash-a", is_app=True), "2026-11-21T02:00:00"),
@@ -220,7 +230,7 @@ def test_report_with_flags_lists_rules_and_examples():
 def test_query_tags_come_first():
     nl = chr(10)
     # the tags win over a comment and text that name another dataset
-    assert attribute("/* lakeboard:city-trips/daily dev */" + nl + DAILY, TARGETS, tags_for("city-trips/pickups")) == (
+    assert attribute("/* lakedash:city-trips/daily dev */" + nl + DAILY, TARGETS, tags_for("city-trips/pickups")) == (
         Match("city-trips/pickups", "query_tags", env="prod"))
     assert attribute(REDACTED, TARGETS, tags_for("check:city-trips/daily", "dev")) == (
         Match("city-trips/daily", "query_tags", "check", "dev"))
@@ -229,7 +239,7 @@ def test_query_tags_come_first():
         Match("city-trips/daily", "query_tags", "probe", "prod"))
     assert attribute(REDACTED, TARGETS, tags_for("usage")) == Match("usage", "query_tags", "other", "prod")
     assert attribute(REDACTED, TARGETS, tags_for("grants")).kind == "other"
-    assert attribute(REDACTED, TARGETS, {"lakeboard_kind": "probe", "lakeboard_dataset": "city-trips/x"}).kind == "other"
+    assert attribute(REDACTED, TARGETS, {"lakedash_kind": "probe", "lakedash_dataset": "city-trips/x"}).kind == "other"
     assert attribute(DAILY, TARGETS, {"team": "x"}) == Match("city-trips/daily", "exact")  # other tools' tags
     assert attribute(REDACTED, TARGETS, {"portal_dataset": "city-trips/daily"}).label is None  # another project's
     assert attribute(REDACTED, TARGETS).label is None
@@ -252,8 +262,8 @@ def test_runs_tagged_for_another_environment_are_counted_apart():
         (REDACTED, tags_for("city-trips/daily", "prod"), {}),
         (REDACTED, tags_for("city-trips/daily", "dev"), {}),
         (REDACTED, tags_for("access:city-trips/daily", "dev"), {}),
-        ("/* lakeboard:city-trips/daily test */" + nl + DAILY, None, {}),
-        ("/* lakeboard:city-trips/daily prod */" + nl + DAILY, None, {}),
+        ("/* lakedash:city-trips/daily test */" + nl + DAILY, None, {}),
+        ("/* lakedash:city-trips/daily prod */" + nl + DAILY, None, {}),
         (DAILY, None, {}),  # untagged text: no environment, counted as prod
     )
     a = attribute_runs("prod", texts, runs, TARGETS)
@@ -324,9 +334,9 @@ def test_fetch_reads_the_tag_columns(monkeypatch):
     monkeypatch.setattr(qr, "_execute", fake_execute)
     texts, runs = qr.fetch(None, "wh", 14, "sp", False)
     assert texts == {"h1": REDACTED}
-    assert runs[0][1].tags == {"lakeboard_kind": "dataset", "lakeboard_env": "prod", "lakeboard_dataset": "city-trips/daily"}
+    assert runs[0][1].tags == {"lakedash_kind": "dataset", "lakedash_env": "prod", "lakedash_dataset": "city-trips/daily"}
     assert runs[1][1].tags == {}
-    assert "map_contains_key(query_tags, 'lakeboard_kind')" in calls[0] and "query_tags['lakeboard_dataset']" in calls[1]
+    assert "map_contains_key(query_tags, 'lakedash_kind')" in calls[0] and "query_tags['lakedash_dataset']" in calls[1]
 
 
 def test_main_exits_2_when_masked_text_leaves_nothing_attributed(monkeypatch, capsys):

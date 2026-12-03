@@ -25,7 +25,7 @@ def test_shared_check_binds_full_query_and_isolates_viewers_and_sql(monkeypatch)
     guard.check(board(ds), ds, "reader", "u1", {})
     guard.check(board(ds), ds, "reader", "u1", {})
     assert len(calls) == 1 and calls[0][0] == "reader"
-    assert calls[0][1].endswith("-- end\n) AS lakeboard_access LIMIT 0")
+    assert calls[0][1].endswith("-- end\n) AS lakedash_access LIMIT 0")
     assert (calls[0][2][0].type, calls[0][2][0].value) == ("INT", "1")
     assert calls[0][3] == {"tag": "access:test/x"}  # labelled in query history (decision 0023)
     guard.check(board(ds), ds, "reader", "u2", {})

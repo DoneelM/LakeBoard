@@ -197,7 +197,7 @@ def test_no_host_and_no_portal_env_is_prod(hosts, monkeypatch):
 
 @pytest.mark.parametrize("host", [None, "   "])
 def test_deployed_with_blank_host_raises(hosts, monkeypatch, host):
-    monkeypatch.setenv("DATABRICKS_APP_NAME", "lakeboard")
+    monkeypatch.setenv("DATABRICKS_APP_NAME", "lakedash")
     if host is not None:
         monkeypatch.setenv("DATABRICKS_HOST", host)
     with pytest.raises(ValueError, match="DATABRICKS_HOST is empty in a deployed app"):
@@ -205,7 +205,7 @@ def test_deployed_with_blank_host_raises(hosts, monkeypatch, host):
 
 
 def test_portal_env_wins_when_deployed_with_blank_host(hosts, monkeypatch):
-    monkeypatch.setenv("DATABRICKS_APP_NAME", "lakeboard")
+    monkeypatch.setenv("DATABRICKS_APP_NAME", "lakedash")
     monkeypatch.setenv("PORTAL_ENV", "dev")
     assert settings.current_env() == "dev"
 

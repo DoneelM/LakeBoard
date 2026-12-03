@@ -82,7 +82,7 @@ def test_dedupe_memory_is_pruned_and_bounded(clock, monkeypatch):
 
 
 def test_data_event_is_logged_and_queued_with_its_detail(clock, caplog, monkeypatch):
-    monkeypatch.setattr(usage, "USAGE_TABLES", {"prod": "main.governance.lakeboard_usage"})
+    monkeypatch.setattr(usage, "USAGE_TABLES", {"prod": "main.governance.lakedash_usage"})
     with caplog.at_level("INFO", logger="portal.usage"):
         usage.record_data("prod", "a@example.com", "city-trips", "daily", {"borough": "Queens"})
     assert '"event": "data"' in caplog.text and '"detail": "daily borough=Queens"' in caplog.text
@@ -110,12 +110,12 @@ def fake_client(fail_with=None):
 def test_insert_binds_detail_and_puts_no_value_in_the_sql(clock):
     client, calls = fake_client()
     evil = "daily borough=x'); DROP TABLE y; --"
-    usage._insert(client, "wh", "main.governance.lakeboard_usage",
+    usage._insert(client, "wh", "main.governance.lakedash_usage",
                   [("2026-12-02 01:00:00", "data", "prod", "city-trips", "a@example.com", evil),
                    ("2026-12-02 01:00:05", "view", "prod", "city-trips", "a@example.com", None)])
     statement = calls[0]["statement"]
     tag, _, insert = statement.partition(chr(10))  # the query tag is the first line (decision 0023)
-    assert tag.startswith("/* lakeboard:usage ")
+    assert tag.startswith("/* lakedash:usage ")
     assert insert.startswith("INSERT INTO IDENTIFIER(:usage_table) "
                              "(event_time, event, environment, dashboard, user_email, detail) VALUES")
     assert ":detail0" in statement and ":detail1" in statement
@@ -127,7 +127,7 @@ def test_insert_binds_detail_and_puts_no_value_in_the_sql(clock):
 
 
 def test_a_table_without_detail_keeps_page_events_and_says_how_to_fix_it(clock, caplog):
-    table = "main.governance.lakeboard_usage"
+    table = "main.governance.lakedash_usage"
     client, calls = fake_client("[UNRESOLVED_COLUMN.WITH_SUGGESTION] A column with name `detail` cannot be resolved.")
     rows = [("2026-12-02 01:00:00", "data", "prod", "city-trips", "a@example.com", "daily borough=Queens"),
             ("2026-12-02 01:00:05", "view", "prod", "city-trips", "a@example.com", None)]
@@ -144,7 +144,7 @@ def test_a_table_without_detail_keeps_page_events_and_says_how_to_fix_it(clock, 
 def test_other_insert_failures_still_raise(clock):
     client, calls = fake_client("[TABLE_OR_VIEW_NOT_FOUND] The table cannot be found.")
     with pytest.raises(RuntimeError, match="TABLE_OR_VIEW_NOT_FOUND"):
-        usage._insert(client, "wh", "main.governance.lakeboard_usage",
+        usage._insert(client, "wh", "main.governance.lakedash_usage",
                       [("2026-12-02 01:00:05", "view", "prod", "city-trips", "a@example.com", None)])
     assert usage._no_detail == set()
 

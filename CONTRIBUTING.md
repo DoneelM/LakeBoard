@@ -1,4 +1,4 @@
-# Contributing to LakeBoard
+# Contributing to LakeDash
 
 Thanks for helping. Bug reports, docs fixes, new sample dashboards and framework changes are all welcome.
 
@@ -37,7 +37,7 @@ Thanks for helping. Bug reports, docs fixes, new sample dashboards and framework
    `python scripts/check.py --profile <your-profile> --warehouse <warehouse-id>`.
 5. Open a pull request into `main` and fill in the template.
 
-The `develop` → `release` → `main` flow in [docs/PROMOTION.md](docs/PROMOTION.md) is for teams deploying LakeBoard
+The `develop` → `release` → `main` flow in [docs/PROMOTION.md](docs/PROMOTION.md) is for teams deploying LakeDash
 to their own workspaces. Contributions to this repo go straight to `main`.
 
 ## What a good pull request has
@@ -60,7 +60,7 @@ and run the checks.
 
 ## Licence of contributions
 
-LakeBoard is licensed under the [Apache License 2.0](LICENSE). By submitting a pull request you agree that your
+LakeDash is licensed under the [Apache License 2.0](LICENSE). By submitting a pull request you agree that your
 contribution is licensed under the same terms (section 5 of the licence). No separate agreement is needed.
 
 ## Code of conduct
