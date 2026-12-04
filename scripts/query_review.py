@@ -1,16 +1,16 @@
-"""Query review: how each LakeBoard dataset performs on the SQL warehouse, from system.query.history (decision 0023).
+"""Query review: how each LakeDash dataset performs on the SQL warehouse, from system.query.history (decision 0023).
 
     python scripts/query_review.py --env prod --profile <p> --warehouse <id> --days 14 --out usage/query-review-<date>.md
 
 Read-only: two SELECTs on system.query.history and one read of the app (to find its service principal). Needs SELECT
 on system.query.history and CAN USE on the warehouse. Rows arrive about an hour after a query runs.
 
-Each history record is matched to a dataset by, in order: the query tags LakeBoard sends with every statement
-(`lakeboard_dataset`, `lakeboard_env`, `lakeboard_kind`); the `/* lakeboard:<slug>/<dataset> <env> */` comment on its
+Each history record is matched to a dataset by, in order: the query tags LakeDash sends with every statement
+(`lakedash_dataset`, `lakedash_env`, `lakedash_kind`); the `/* lakedash:<slug>/<dataset> <env> */` comment on its
 first line; the dataset's SQL text (whitespace ignored); or, for an older version of the SQL, the most similar dataset
 text sharing a long prefix. Only runs tagged for `--env` are counted; runs tagged for another environment are counted
 apart, and runs matched by text alone carry no environment. `check.py` and `compare_snapshot.py` runs and the
-shared-data access checks (`... AS lakeboard_access LIMIT 0`) are counted apart. People are counted, never named: the
+shared-data access checks (`... AS lakedash_access LIMIT 0`) are counted apart. People are counted, never named: the
 query hashes `executed_by` with a random salt before it leaves the warehouse.
 
 Statement text is `<REDACTED>` unless the reader is an account admin or in the `databricks_pii_access` account group.
@@ -38,19 +38,21 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
 # App names per environment, as in databricks.yml (app_name), the same as scripts/grant_app_access.py. Use --app if
 # you renamed them, or --app-sp to give the service principal directly.
-APPS = {"dev": "lakeboard-dev", "test": "lakeboard-test", "prod": "lakeboard"}
+APPS = {"dev": "lakedash-dev", "test": "lakedash-test", "prod": "lakedash"}
 GIB = 1024 ** 3
 MIB = 1024 ** 2
 
 # --- attribution --------------------------------------------------------------------------------------------------
 
-TAG_RE = re.compile(r"^\s*/\*\s*lakeboard:(\S+)\s+(\S+)\s*\*/")
+# Statements from before the rename (decision 0025) say lakeboard; both names are read, so older history still counts.
+TAG_RE = re.compile(r"^\s*/\*\s*lake(?:dash|board):(\S+)\s+(\S+)\s*\*/")
 # portal/access.py: the shared-data access check, the dataset's SQL wrapped on lines of its own.
-ACCESS_RE = re.compile(r"^\s*SELECT \* FROM \(\n(.*)\n\) AS lakeboard_access LIMIT 0\s*$", re.DOTALL | re.IGNORECASE)
+ACCESS_RE = re.compile(r"^\s*SELECT \* FROM \(\n(.*)\n\) AS lake(?:dash|board)_access LIMIT 0\s*$", re.DOTALL | re.IGNORECASE)
 CHECK_RE = re.compile(r"^\s*SELECT \* FROM \((.*)\)\s+LIMIT 0\s*$", re.DOTALL | re.IGNORECASE)  # scripts/check.py
 USAGE_RE = re.compile(r"^INSERT INTO IDENTIFIER\(:usage_table\)", re.IGNORECASE)  # portal/usage.py
 SCRIPT_PREFIXES = ("check:", "compare:")  # scripts/check.py and scripts/compare_snapshot.py
-KIND_KEY, ENV_KEY, DATASET_KEY = "lakeboard_kind", "lakeboard_env", "lakeboard_dataset"  # query tags (portal/data.py)
+KIND_KEY, ENV_KEY, DATASET_KEY = "lakedash_kind", "lakedash_env", "lakedash_dataset"  # query tags (portal/data.py)
+OLD_TAG_PREFIX = "lakeboard_"  # the tags' name before the rename (decision 0025)
 REDACTED = "<REDACTED>"  # statement_text for readers without account admin or databricks_pii_access
 MIN_FIRST_LINE = 40  # or the same first `--` comment line, at least this long
 MIN_PREFIX = 60  # characters of normalised text an older version must share with today's SQL
@@ -78,7 +80,7 @@ def first_comment(sql: str) -> str:
 
 
 class Targets:
-    """Every dataset LakeBoard can run: {"<slug>/<dataset>": SQL}, with the normalised text and first comment line."""
+    """Every dataset LakeDash can run: {"<slug>/<dataset>": SQL}, with the normalised text and first comment line."""
 
     def __init__(self, sqls: dict[str, str]):
         self.norm = {label: normalise(sql) for label, sql in sqls.items()}
@@ -94,7 +96,7 @@ def datasets_for(boards, env: str) -> list[str]:
 
 
 def targets_for(boards) -> Targets:
-    """Targets for every dataset, labelled as LakeBoard tags them. The SQL is the environment's (catalogs swapped)."""
+    """Targets for every dataset, labelled as LakeDash tags them. The SQL is the environment's (catalogs swapped)."""
     return Targets({f"{d.slug}/{ds.id}": ds.sql for d in boards.values() for ds in d.datasets.values()})
 
 
@@ -130,7 +132,7 @@ def _by_text(raw: str, targets: Targets) -> Match:
 
 
 def _labelled(label: str, method: str, env: str | None, targets: Targets) -> Match:
-    """A Match for a LakeBoard label (`<slug>/<dataset>`, `check:...`, `compare:...`, `access:...`, `usage`, ...)."""
+    """A Match for a LakeDash label (`<slug>/<dataset>`, `check:...`, `compare:...`, `access:...`, `usage`, ...)."""
     for prefix in SCRIPT_PREFIXES:
         if label.startswith(prefix):
             return Match(label[len(prefix):], method, "check", env)
@@ -142,11 +144,13 @@ def _labelled(label: str, method: str, env: str | None, targets: Targets) -> Mat
 
 
 def attribute_tags(tags: dict | None, targets: Targets | dict[str, str]) -> Match | None:
-    """The Match for a record's query tags, or None when it carries no LakeBoard tags."""
+    """The Match for a record's query tags, or None when it carries no LakeDash tags."""
     if isinstance(targets, dict):
         targets = Targets(targets)
     tags = tags or {}
-    kind, dataset, env = tags.get(KIND_KEY), tags.get(DATASET_KEY), tags.get(ENV_KEY)
+    old = lambda key: tags.get(OLD_TAG_PREFIX + key.split("_", 1)[1])  # noqa: E731
+    kind, dataset, env = (tags.get(KIND_KEY) or old(KIND_KEY), tags.get(DATASET_KEY) or old(DATASET_KEY),
+                          tags.get(ENV_KEY) or old(ENV_KEY))
     if not (kind or dataset):
         return None
     if dataset and kind in ("check", "compare", "access"):
@@ -201,7 +205,7 @@ class Run:
     produced_rows: float = 0
     spill_bytes: float = 0
     cached: bool = False
-    tags: dict = field(default_factory=dict)  # LakeBoard's query tags on this record, {} if none
+    tags: dict = field(default_factory=dict)  # LakeDash's query tags on this record, {} if none
 
     @property
     def measured(self) -> bool:
@@ -336,8 +340,8 @@ WHERE = """
 FROM system.query.history
 WHERE compute.warehouse_id = :warehouse
   AND start_time >= timestampadd(DAY, -:days, current_timestamp())
-  AND (statement_text LIKE '/* lakeboard:%'
-       OR map_contains_key(query_tags, 'lakeboard_kind')
+  AND (statement_text LIKE '/* lakedash:%' OR statement_text LIKE '/* lakeboard:%'
+       OR map_contains_key(query_tags, 'lakedash_kind') OR map_contains_key(query_tags, 'lakeboard_kind')
        OR executed_by = :app_sp
        OR (statement_type = 'SELECT' AND client_driver LIKE 'DatabricksSqlExecApi%'{client_filter}))
 """
@@ -346,8 +350,9 @@ RUNS_SQL = """SELECT statement_id, sha2(statement_text, 256) AS h, executed_by =
   sha2(concat(executed_by, :salt), 256) AS viewer, execution_status, total_duration_ms, waiting_at_capacity_duration_ms,
   waiting_for_compute_duration_ms, compilation_duration_ms, execution_duration_ms, read_bytes, read_files, pruned_files,
   read_rows, produced_rows, spilled_local_bytes, from_result_cache, start_time,
-  query_tags['lakeboard_kind'] AS tag_kind, query_tags['lakeboard_env'] AS tag_env,
-  query_tags['lakeboard_dataset'] AS tag_dataset""" + WHERE
+  coalesce(query_tags['lakedash_kind'], query_tags['lakeboard_kind']) AS tag_kind,
+  coalesce(query_tags['lakedash_env'], query_tags['lakeboard_env']) AS tag_env,
+  coalesce(query_tags['lakedash_dataset'], query_tags['lakeboard_dataset']) AS tag_dataset""" + WHERE
 
 
 def _execute(w, warehouse: str, sql: str, params: list) -> list[list]:
@@ -421,7 +426,7 @@ class Attribution:
     methods: Counter  # how the dataset runs were attributed
     other_env: Counter  # {environment: records} tagged for another environment
     redacted: int  # records whose statement text the reader sees as <REDACTED>
-    tagged: int  # records carrying LakeBoard's query tags (any environment)
+    tagged: int  # records carrying LakeDash's query tags (any environment)
 
     @property
     def attributed(self) -> int:
@@ -429,7 +434,7 @@ class Attribution:
 
     @property
     def masked(self) -> bool:
-        """Most records are masked and few carry query tags: the report can't see most of LakeBoard's runs."""
+        """Most records are masked and few carry query tags: the report can't see most of LakeDash's runs."""
         total = len(self.matches)
         return total > 0 and self.redacted * 2 > total and self.tagged * 4 < total
 
@@ -460,9 +465,9 @@ def attribute_runs(env: str, texts: dict[str, str], runs: list[tuple[str, Run, s
 
 def masked_warning(a: Attribution) -> str:
     return (f"Statement text is masked for you: {a.redacted} of {len(a.matches)} candidate records show "
-            f"`{REDACTED}` and only {a.tagged} carry LakeBoard's query tags, so untagged runs can't be matched to "
+            f"`{REDACTED}` and only {a.tagged} carry LakeDash's query tags, so untagged runs can't be matched to "
             f"datasets. Unmasked text needs an account admin, or membership of the `databricks_pii_access` account "
-            f"group (an account admin creates it and adds people). Runs from a LakeBoard version that sends query "
+            f"group (an account admin creates it and adds people). Runs from a LakeDash version that sends query "
             f"tags are attributed without it: deploy that version, or have someone with that access run this report "
             f"for older runs.")
 
@@ -478,7 +483,7 @@ def render(env: str, warehouse: str, days: int, texts: dict[str, str], runs: lis
     by_label, access_checks, kinds, methods = a.by_label, a.access_checks, a.kinds, a.methods
     starts = [s for _, _, s in runs if s]
     unattributed = kinds["unattributed"] + kinds["ambiguous"]
-    # Unmatched records written like dataset files (a leading `--` comment): the likeliest LakeBoard runs that were missed.
+    # Unmatched records written like dataset files (a leading `--` comment): the likeliest LakeDash runs that were missed.
     commented = sum(1 for (h, _, _), m in zip(runs, a.matches, strict=True)
                     if not m.label and first_comment(texts.get(h, "")))
     sp_unattributed = sum(1 for (_, r, _), m in zip(runs, a.matches, strict=True) if r.is_app and not m.label)
@@ -502,17 +507,17 @@ def render(env: str, warehouse: str, days: int, texts: dict[str, str], runs: lis
           f"| Candidate records (tagged, the app's service principal, or Statement Execution API `SELECT`s from an "
           f"unnamed client) | {len(runs)} |",
           f"| &nbsp;&nbsp;with statement text masked (`{REDACTED}`) for the reader | {a.redacted} |",
-          f"| &nbsp;&nbsp;carrying LakeBoard's query tags | {a.tagged} |",
+          f"| &nbsp;&nbsp;carrying LakeDash's query tags | {a.tagged} |",
           f"| Tagged for another environment, not counted below | "
           f"{sum(a.other_env.values())}{_by_env(a.other_env)} |",
           f"| Dataset runs attributed | {a.attributed} |",
-          f"| &nbsp;&nbsp;by query tags (`lakeboard_dataset`) | {methods['query_tags']} |",
-          f"| &nbsp;&nbsp;by `/* lakeboard:... */` comment | {methods['tag']} |",
+          f"| &nbsp;&nbsp;by query tags (`lakedash_dataset`) | {methods['query_tags']} |",
+          f"| &nbsp;&nbsp;by `/* lakedash:... */` comment | {methods['tag']} |",
           f"| &nbsp;&nbsp;by identical SQL text | {methods['exact']} |",
           f"| &nbsp;&nbsp;by similar text (an older version of the SQL) | {methods['similar']} |",
           f"| `check.py` and `compare_snapshot.py` runs, not counted below | {kinds['check']} |",
           f"| Shared-data access checks (`LIMIT 0`), counted apart | {kinds['probe']} |",
-          f"| Other LakeBoard statements (page-view inserts, grants, tags naming no known dashboard) | {kinds['other']} |",
+          f"| Other LakeDash statements (page-view inserts, grants, tags naming no known dashboard) | {kinds['other']} |",
           f"| Not attributed (other tools on the same client, ambiguous, masked or unknown SQL) | {unattributed} |",
           f"| &nbsp;&nbsp;of which run by the app's service principal | {sp_unattributed} |",
           f"| &nbsp;&nbsp;of which start with a `--` comment, like dataset files (possible misses) | {commented} |",
@@ -632,10 +637,10 @@ def main(argv=None) -> int:
     ap.add_argument("--env", default="prod", choices=sorted(APPS))
     ap.add_argument("--profile", required=True, help="Databricks CLI profile for that workspace")
     ap.add_argument("--warehouse", default=os.getenv("DATABRICKS_WAREHOUSE_ID") or None,
-                    help="LakeBoard's SQL warehouse, which also runs the history query (default: $DATABRICKS_WAREHOUSE_ID)")
+                    help="LakeDash's SQL warehouse, which also runs the history query (default: $DATABRICKS_WAREHOUSE_ID)")
     ap.add_argument("--days", type=int, default=14)
     ap.add_argument("--out", help="write the markdown here instead of printing it (usage/ is gitignored)")
-    ap.add_argument("--app", help="app name (default: lakeboard, lakeboard-dev or lakeboard-test, as in databricks.yml)")
+    ap.add_argument("--app", help="app name (default: lakedash, lakedash-dev or lakedash-test, as in databricks.yml)")
     ap.add_argument("--app-sp", help="the app's service principal application id (default: looked up from the app)")
     ap.add_argument("--app-log", help="a saved app log; its dataset_query statement IDs are cross-checked")
     ap.add_argument("--all-clients", action="store_true",

@@ -1,6 +1,6 @@
 # Instructions for AI coding tools (Claude Code, Codex, Cursor and others)
 
-LakeBoard: one Databricks App hosting many dashboards under `src/dashboards/`.
+LakeDash: one Databricks App hosting many dashboards under `src/dashboards/`.
 
 ## Read what the task needs, not everything
 

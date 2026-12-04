@@ -29,7 +29,7 @@ from portal.sources import lookup, resolve  # noqa: E402
 from portal.settings import USAGE_TABLES  # noqa: E402
 
 # App names per environment, as in databricks.yml (app_name). Use --app if you renamed them.
-APPS = {"dev": "lakeboard-dev", "test": "lakeboard-test", "prod": "lakeboard"}
+APPS = {"dev": "lakedash-dev", "test": "lakedash-test", "prod": "lakedash"}
 
 
 def main() -> int:
@@ -37,7 +37,7 @@ def main() -> int:
     ap.add_argument("--env", required=True, choices=sorted(APPS))
     ap.add_argument("--profile", required=True)
     ap.add_argument("--warehouse", required=True)
-    ap.add_argument("--app", help="app name (default: lakeboard, lakeboard-dev or lakeboard-test)")
+    ap.add_argument("--app", help="app name (default: lakedash, lakedash-dev or lakedash-test)")
     ap.add_argument("--apply", action="store_true", help="run the grants (default: only print them)")
     a = ap.parse_args()
     app_name = a.app or APPS[a.env]

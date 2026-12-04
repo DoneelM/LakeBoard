@@ -1,4 +1,4 @@
-# LakeBoard: design
+# LakeDash: design
 
 One Databricks App that hosts many dashboards. Each dashboard is a folder of SQL, one HTML page and a
 small manifest, all reviewed and deployed through git. The app's compute is shared, so the cost doesn't grow
@@ -18,7 +18,7 @@ Why each feature and design choice was made, and its limitations, is recorded in
   can build, with any AI coding tool.
 - **Promote like the rest of the platform.** `develop`, `release` and `main` deploy to dev, test and prod, each
   reading its own catalog if you want ([PROMOTION.md](PROMOTION.md)).
-- **Support any coding agent.** Authors follow one shared workflow and target LakeBoard's `dash` and `kit`
+- **Support any coding agent.** Authors follow one shared workflow and target LakeDash's `dash` and `kit`
   APIs. Direct repository authoring and adapted prototypes produce the same dashboard folder. Business authors
   can use Databricks Genie One MCP for data discovery and hand the folder to the data team for hosting.
 
@@ -110,7 +110,7 @@ switched on), `libs` (extra libraries such as Leaflet), `replaces`, `genie`, and
 - Pages may not load scripts from other sites.
 - `section`, `environments` and `libs` must use values from `src/environments.yml`.
 - `group`, if set, is text of 40 characters at most with no leading or trailing spaces.
-- `page` is `lakeboard` or `artifact`; `assets/` (artifact pages only) holds flat `.js`, `.css`, image and font
+- `page` is `lakedash` or `artifact`; `assets/` (artifact pages only) holds flat `.js`, `.css`, image and font
   files; `status` is `live` or `draft`; `snapshot` needs `todo: true` and a `snapshots/<name>.json` path.
 - A `genie:` block names a 32-character space id per known environment, and is refused alongside `auth: app` data.
 
@@ -119,7 +119,7 @@ switched on), `libs` (extra libraries such as Leaflet), `replaces`, `genie`, and
 | | Dev | Test | Prod |
 |---|---|---|---|
 | Branch | `develop` | `release` | `main` |
-| App | `lakeboard-dev` | `lakeboard-test` | `lakeboard` |
+| App | `lakedash-dev` | `lakedash-test` | `lakedash` |
 | Catalog (example swap) | `main_dev` | `main_test` | `main_prod` |
 | `samples` | `samples` | `samples` | `samples` |
 
@@ -148,7 +148,7 @@ same logo with `{{LOGO}}`. `locale:` sets how numbers and dates are written.
 
 | Concern | How |
 |---|---|
-| Who can open the app | App permission `CAN USE`, granted to the `viewers_group` in `databricks.yml` (default `lakeboard-users`, a placeholder), plus any groups you add per target |
+| Who can open the app | App permission `CAN USE`, granted to the `viewers_group` in `databricks.yml` (default `lakedash-users`, a placeholder), plus any groups you add per target |
 | Who sees a dashboard | `groups` in the manifest; the server checks the user's groups on every page and API call |
 | Drafts | `status: draft`: only `drafts_groups` (src/environments.yml) and the dashboard's own `groups` |
 | What data a user sees | `auth: user` (default): the query runs with the user's token, so UC grants, row filters and masks apply |
@@ -171,7 +171,7 @@ views. The portal then enforces it automatically, for every dashboard and for Ge
   Refresh all bypasses the result cache for every loaded dataset.
 - **Query profiling:** application logs record the Databricks statement ID, outcome and app-side elapsed time
   for every dataset execution, including background warming. Use the ID to open the query profile. Every statement
-  also starts with a `/* lakeboard:<slug>/<dataset> <env> */` tag line (`data.query_tag`), so Query History shows which
+  also starts with a `/* lakedash:<slug>/<dataset> <env> */` tag line (`data.query_tag`), so Query History shows which
   dataset it came from, and `scripts/query_review.py` reports each dataset's performance from
   `system.query.history` (decision 0023).
 - **Background warming:** `auth: app` datasets are re-run every `cache_ttl`, so slow sources (for example a
@@ -209,7 +209,7 @@ The title bar tells people how old the data on screen is, so they don't press Re
   and the request is cut off after 10 seconds with the rest marked unknown.
 
 ## Page runtime (`static/dash.js`) and page kit (`static/kit.js`)
-`dash.js` provides LakeBoard's data runtime (originally adapted from the Claude Dashboard `dash` API):
+`dash.js` provides LakeDash's data runtime (originally adapted from the Claude Dashboard `dash` API):
 - **Data:** `data(id)` (lazy fetch, then `{status, data, columns, message, refreshing}`) and `onData(fn)`.
 - **Filters:** `params()`, `setParams()` and `resetParams()`. Changing a parameter that a dataset's SQL uses re-fetches that dataset.
 - **Other:** `allowed(id)`, `env`, `setLink()` (URL hash), `refresh(id)`, `calc()` and `colors`.
@@ -292,12 +292,12 @@ Two example pipelines do the same thing; use whichever matches your git host.
   `DATABRICKS_HOST` secret (masked in the logs, with its bare host form), a `DATABRICKS_WAREHOUSE_ID` variable and a
   service principal's OAuth secret (`DATABRICKS_CLIENT_ID`, `DATABRICKS_CLIENT_SECRET`), or GitHub OIDC instead of the
   secret. The deploy writes the gitignored `databricks.local.yml` and `src/environments.local.yml` from the host and
-  warehouse id (decision 0010). A `concurrency` group per environment. On `DoneelM/LakeBoard`,
+  warehouse id (decision 0010). A `concurrency` group per environment. On `DoneelM/LakeDash`,
   an environment missing any of the four values fails the job on `main`/`release`/`develop`, naming the keys; forks and unconfigured copies
   skip the deploy and write a "nothing deployed" job summary, so a fresh fork's pushes don't fail.
 - **Azure DevOps** (`azure-pipelines.yml`): the `databricks-service-connection` service connection (a placeholder);
-  hosts come from the `lakeboard-<env>-vars` variable groups. `lockBehavior: sequential` per stage.
-- **Apps:** `lakeboard` (prod), `lakeboard-test`, `lakeboard-dev`.
+  hosts come from the `lakedash-<env>-vars` variable groups. `lockBehavior: sequential` per stage.
+- **Apps:** `lakedash` (prod), `lakedash-test`, `lakedash-dev`.
 
 ## Migrating a Power BI report
 The playbook is in [MIGRATION.md](MIGRATION.md): find the report's users from the Power BI activity log, map the

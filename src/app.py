@@ -1,4 +1,4 @@
-"""LakeBoard: one Databricks App serving many git-managed dashboards. See docs/DESIGN.md."""
+"""LakeDash: one Databricks App serving many git-managed dashboards. See docs/DESIGN.md."""
 from __future__ import annotations
 
 import asyncio

@@ -14,7 +14,8 @@
 #      To use GitHub OIDC (workload identity federation) instead of a secret, add a federation policy for the service
 #      principal in Databricks, drop DATABRICKS_CLIENT_SECRET and set DATABRICKS_AUTH_TYPE: github-oidc (see below).
 #      The deploy writes the two gitignored local files (databricks.local.yml, src/environments.local.yml) from the host
-#      and warehouse id, so no workspace is committed (decision 0010). On DoneelM/LakeBoard all four values are required.
+#      and warehouse id, so no workspace is committed (decision 0010). On the official repository (DoneelM/LakeDash,
+#      known by its repository id so a rename or a move to an organisation changes nothing) all four values are required.
 #   3. The service principal needs to deploy bundles and manage apps in each workspace, CAN_USE on the warehouse,
 #      and SELECT on what the dashboards read (the deploy runs every query with LIMIT 0).
 name: deploy
@@ -79,7 +80,7 @@ jobs:
       cancel-in-progress: false
     env:
       TARGET: ${{ github.ref_name == 'main' && 'prod' || github.ref_name == 'release' && 'test' || 'dev' }}
-      APP_NAME: ${{ github.ref_name == 'main' && 'lakeboard' || github.ref_name == 'release' && 'lakeboard-test' || 'lakeboard-dev' }}
+      APP_NAME: ${{ github.ref_name == 'main' && 'lakedash' || github.ref_name == 'release' && 'lakedash-test' || 'lakedash-dev' }}
       KEEP_RUNNING: ${{ github.ref_name == 'main' || github.ref_name == 'develop' || inputs.keep_running == true }}
       # DATABRICKS_AUTH_TYPE: github-oidc   # with OIDC instead of a client secret
       # DATABRICKS_CLIENT_ID and DATABRICKS_CLIENT_SECRET are set per step, only where Databricks is called.
@@ -92,6 +93,7 @@ jobs:
         id: setup
         env:
           REPO: ${{ github.repository }}
+          REPO_ID: ${{ github.repository_id }}   # never changes on a rename or transfer (decision 0025)
           BRANCH: ${{ github.ref_name }}
           DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST || vars.DATABRICKS_HOST }}
           DATABRICKS_WAREHOUSE_ID: ${{ vars.DATABRICKS_WAREHOUSE_ID }}
@@ -116,7 +118,7 @@ jobs:
           [ -n "$DATABRICKS_WAREHOUSE_ID" ] || missing+=(DATABRICKS_WAREHOUSE_ID)
           [ "$HAS_CLIENT_ID" = true ] || missing+=(DATABRICKS_CLIENT_ID)
           [ "$HAS_CLIENT_SECRET" = true ] || [ "${DATABRICKS_AUTH_TYPE:-}" = github-oidc ] || missing+=(DATABRICKS_CLIENT_SECRET)
-          if [ "$REPO" = "DoneelM/LakeBoard" ] && [[ "$BRANCH" =~ ^(main|release|develop)$ ]]; then
+          if [ "$REPO_ID" = "1461077576" ] && [[ "$BRANCH" =~ ^(main|release|develop)$ ]]; then   # DoneelM/LakeDash
             if [ "${#missing[@]}" -gt 0 ]; then
               echo "::error::Missing in the '$TARGET' GitHub environment of $REPO: ${missing[*]}. Nothing could be deployed. Secrets: DATABRICKS_HOST, DATABRICKS_CLIENT_ID, DATABRICKS_CLIENT_SECRET. Variable: DATABRICKS_WAREHOUSE_ID. See the setup notes at the top of .github/workflows/deploy.yml."
               exit 1
