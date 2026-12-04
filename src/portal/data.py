@@ -90,14 +90,14 @@ def _query_env() -> str:
 
 
 def query_tag(label: str, env: str | None = None) -> str:
-    """`/* lakeboard:<label> <env> */`, the first line of every statement LakeBoard runs (decision 0023).
+    """`/* lakedash:<label> <env> */`, the first line of every statement LakeDash runs (decision 0023).
 
     Query history then shows which dashboard and dataset a statement came from (scripts/query_review.py). Only
     letters, digits and `_ . / : -` are kept, so a label can never close the comment. run_sql also sends the label
     as query tags (query_tags()), which stay readable where the statement text is masked."""
     label = _TAG_UNSAFE.sub("", label or "") or "other"
     env = _TAG_UNSAFE.sub("", env if env is not None else _query_env()) or "unknown"
-    return f"/* lakeboard:{label} {env} */"
+    return f"/* lakedash:{label} {env} */"
 
 
 def tagged(sql: str, label: str, env: str | None = None) -> str:
@@ -114,7 +114,7 @@ def query_tags(label: str, env: str | None = None) -> list[QueryTag]:
 
     `system.query.history.query_tags` keeps them for every reader, while `statement_text` (and with it the comment
     from query_tag) shows `<REDACTED>` to anyone who is not an account admin or in `databricks_pii_access`. Keys:
-    `lakeboard_kind` (dataset, check, compare, access, usage, grants, ...), `lakeboard_env`, and `lakeboard_dataset`
+    `lakedash_kind` (dataset, check, compare, access, usage, grants, ...), `lakedash_env`, and `lakedash_dataset`
     (`<slug>/<dataset>`) for dataset, check, compare and access labels. Values keep only letters, digits and
     `_ . / -`, at most 128 characters (the query tag limit)."""
     label = _TAG_UNSAFE.sub("", label or "") or "other"
@@ -129,10 +129,10 @@ def query_tags(label: str, env: str | None = None) -> list[QueryTag]:
     def clean(value: str, default: str) -> str:
         return _TAG_VALUE_UNSAFE.sub("", value)[:128] or default
 
-    tags = [QueryTag(key="lakeboard_kind", value=clean(kind, "other")),
-            QueryTag(key="lakeboard_env", value=clean(env if env is not None else _query_env(), "unknown"))]
+    tags = [QueryTag(key="lakedash_kind", value=clean(kind, "other")),
+            QueryTag(key="lakedash_env", value=clean(env if env is not None else _query_env(), "unknown"))]
     if dataset:
-        tags.append(QueryTag(key="lakeboard_dataset", value=clean(dataset, "other")))
+        tags.append(QueryTag(key="lakedash_dataset", value=clean(dataset, "other")))
     return tags
 
 

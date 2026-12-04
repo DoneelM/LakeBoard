@@ -1,8 +1,8 @@
-# LakeBoard
+# LakeDash
 
 **Dashboards on the lakehouse.**
 
-LakeBoard is one Databricks App that hosts many dashboards. Each dashboard is a plain folder under
+LakeDash is one Databricks App that hosts many dashboards. Each dashboard is a plain folder under
 `src/dashboards/`: a small manifest, a few SQL files and one HTML page. Folders are reviewed by pull request and
 deployed to dev, test and prod like any other code. That makes it a practical way to retire Power BI reports one
 folder at a time. Claude Code, Codex and other coding agents can write a whole dashboard against the same
@@ -13,7 +13,7 @@ questions with the viewer's own access.
 
 ![City Trips in the running app's dark theme: a headline on the January 2016 blizzard, KPI tiles with trends, and trips per day against a normal day](docs/images/city-trips.jpg)
 
-## From Power BI to LakeBoard
+## From Power BI to LakeDash
 
 For Power BI migrations, the intended end-to-end architecture shares reviewed business metrics between
 dashboards and natural-language analytics:
@@ -22,14 +22,14 @@ dashboards and natural-language analytics:
 flowchart TD
     P[Power BI project in Git] --> A[Agent-assisted migration]
     A --> M[Reviewed Unity Catalog metric views]
-    A --> D[LakeBoard dashboard folders]
+    A --> D[LakeDash dashboard folders]
     M --> D
     M --> G[Curated Genie Agents]
-    D --> L[One LakeBoard app per environment]
+    D --> L[One LakeDash app per environment]
     G --> L
 ```
 
-Metric views and Genie Agents are reviewed and provisioned separately. LakeBoard currently scaffolds and
+Metric views and Genie Agents are reviewed and provisioned separately. LakeDash currently scaffolds and
 validates dashboard folders and connects them to existing Genie Agents; automatic semantic-model conversion
 and provisioning are not included in this repository. Follow the [migration guide](docs/MIGRATION.md) to map
 and reconcile an existing report. New dashboards can start directly from approved Databricks data using the
@@ -88,7 +88,7 @@ databricks bundle deploy -t dev -p <cli-profile>
 databricks bundle run portal -t dev -p <cli-profile>
 ```
 
-The second command prints the app URL. Stop the app when you are done (`databricks apps stop lakeboard-dev
+The second command prints the app URL. Stop the app when you are done (`databricks apps stop lakedash-dev
 -p <cli-profile>`) so it doesn't use compute.
 
 **Keep your workspace out of git** (optional, handy for a public fork): leave the placeholders and put your values in
@@ -128,7 +128,7 @@ tool, explicitly ask it to read that file if it does not discover repository ins
 For example:
 
 ```text
-Read AGENTS.md and follow docs/DASHBOARD_WORKFLOW.md to build a LakeBoard dashboard.
+Read AGENTS.md and follow docs/DASHBOARD_WORKFLOW.md to build a LakeDash dashboard.
 Use docs/AUTHORING.md for the APIs and City Trips as the example.
 The dashboard should answer [question] for [audience], using [approved data].
 The owning team is [team], the section is [section], and allowed viewers are [groups].
@@ -140,7 +140,7 @@ Business users can describe a dashboard to their agent, explore approved data th
 and hand the generated folder to the data team for review and hosting. See [Build your own dashboard](docs/BUSINESS_AUTHORS.md)
 for the brief and handoff. No separate app is needed for each report.
 
-The hosting format is a manifest, SQL and HTML/CSS/JavaScript using LakeBoard's `dash` and `kit` APIs. Direct
+The hosting format is a manifest, SQL and HTML/CSS/JavaScript using LakeDash's `dash` and `kit` APIs. Direct
 repository authoring is the simplest route; other tools' previews can be adapted to that contract. Serving the
 dashboard does not require the agent or model that authored it. Databricks Genie One MCP is used during authoring;
 the optional in-dashboard Ask Genie integration uses a curated Genie agent and is configured separately.
@@ -215,7 +215,7 @@ KPI tiles wrap into two columns, and charts stack below the filters.
 <img src="docs/images/city-trips-mobile.jpg" width="320" alt="City Trips at phone width: date filters and presets, the blizzard headline and two-column KPI tiles with trends">
 
 This is a phone-width browser preview. Databricks also documents access to Databricks Apps through the
-[Genie mobile app](https://docs.databricks.com/aws/en/genie-one/mobile); testing LakeBoard inside that native
+[Genie mobile app](https://docs.databricks.com/aws/en/genie-one/mobile); testing LakeDash inside that native
 app is separate from the responsive layout shown here.
 
 ## Why not AI/BI dashboards, Streamlit or Evidence?
@@ -223,15 +223,15 @@ app is separate from the responsive layout shown here.
 They are all good tools, and often the better choice.
 
 - **Databricks AI/BI dashboards** need no code and are built in. Use them when their widgets and layouts are enough.
-  LakeBoard is for pages they can't express (custom layouts, maps with routes, drill-downs, printable exports), and
+  LakeDash is for pages they can't express (custom layouts, maps with routes, drill-downs, printable exports), and
   for teams who want dashboards as reviewed files in git that an agent can write end to end.
 - **Streamlit** (or Dash) is Python and great for interactive tools. It is usually one app per dashboard, each with its
-  own compute, and every interaction reruns the script on the server. LakeBoard runs one app for all dashboards and
+  own compute, and every interaction reruns the script on the server. LakeDash runs one app for all dashboards and
   draws in the browser.
-- **Evidence** builds static pages from Markdown and SQL, with the data captured at build time. LakeBoard queries live,
+- **Evidence** builds static pages from Markdown and SQL, with the data captured at build time. LakeDash queries live,
   as each viewer when data is fetched. Cached results follow their configured TTL and access policy.
 
-The cost of LakeBoard: pages are HTML and JavaScript (or an AI agent writes them), and you own a small platform.
+The cost of LakeDash: pages are HTML and JavaScript (or an AI agent writes them), and you own a small platform.
 
 ## Limitations
 
@@ -260,7 +260,7 @@ The cost of LakeBoard: pages are HTML and JavaScript (or an AI agent writes them
 | [docs/board.md](docs/board.md) | Open work: branches, pull requests, owners and standing permissions |
 | [docs/decisions/](docs/decisions/README.md) | Decision records: why each feature and design choice was made, and its limits |
 | [AGENTS.md](AGENTS.md) | Rules for AI coding tools (Claude Code, Codex, Cursor) working in this repo |
-| [CONTRIBUTING.md](CONTRIBUTING.md) | Proposing a change to LakeBoard itself |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | Proposing a change to LakeDash itself |
 
 ## Contributing
 
@@ -269,4 +269,4 @@ Issues and pull requests are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) fi
 ## Licence
 
 Apache License 2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
-If you redistribute LakeBoard or a fork of it, keep the NOTICE file.
+If you redistribute LakeDash or a fork of it, keep the NOTICE file.
